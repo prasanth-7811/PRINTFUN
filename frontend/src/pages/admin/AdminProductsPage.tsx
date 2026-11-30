@@ -5,6 +5,7 @@ import { CURRENCY, PLACEHOLDER_IMAGE } from '../../config/brand'
 import { Modal } from '../../components/ui/index'
 import { productService } from '../../services/products'
 import type { Product, ProductVariant, Audience } from '../../types'
+import SmartImg from '../../components/ui/SmartImg'
 
 const CATEGORIES = ['Round Neck', 'Polo', 'Oversized', 'Hoodies']
 const ALL_SIZES = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL']
@@ -149,7 +150,7 @@ export default function AdminProductsPage() {
           return (
             <div key={p.id} className="bg-white rounded-2xl border border-zinc-100 overflow-hidden">
               <div className="flex items-center gap-4 p-4">
-                <img src={p.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-12 h-12 rounded-xl object-cover bg-zinc-100" />
+                <SmartImg src={p.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-12 h-12 rounded-xl object-cover bg-zinc-100" />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-medium text-zinc-900">{p.name}</span>
@@ -316,7 +317,7 @@ export default function AdminProductsPage() {
             {editing && (editing.images || []).length > 0 && (
               <div className="flex gap-2 mt-3">
                 {editing.images.map((img, i) => (
-                  <img key={i} src={img} alt="" className="w-14 h-14 rounded-lg object-cover border border-zinc-200" />
+                  <SmartImg key={i} src={img} alt="" className="w-14 h-14 rounded-lg object-cover border border-zinc-200" />
                 ))}
               </div>
             )}

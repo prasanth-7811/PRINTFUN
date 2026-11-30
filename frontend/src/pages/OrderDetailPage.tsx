@@ -8,6 +8,7 @@ import { MessageCircle } from 'lucide-react'
 import { orderService } from '../services/orders'
 import { CURRENCY, PLACEHOLDER_IMAGE } from '../config/brand'
 import { STORE_WHATSAPP_DISPLAY, orderEnquiryLink } from '../utils/whatsapp'
+import SmartImg from '../components/ui/SmartImg'
 
 export default function OrderDetailPage() {
   const { id } = useParams()
@@ -59,7 +60,7 @@ export default function OrderDetailPage() {
               {order.items.map(item => (
                 <div key={item.id} className="flex gap-3">
                   <div className="w-14 h-14 rounded-xl bg-zinc-100 overflow-hidden shrink-0">
-                    <img src={item.front_preview || item.back_preview || item.image || item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-full h-full object-cover" />
+                    <SmartImg src={item.front_preview || item.back_preview || item.image || item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-full h-full object-cover" />
                   </div>
                   <div>
                     <p className="text-sm font-semibold text-zinc-900">{item.product?.name}</p>

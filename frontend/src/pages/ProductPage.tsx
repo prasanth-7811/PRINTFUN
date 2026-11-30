@@ -9,6 +9,7 @@ import { useCart } from '../contexts/CartContext'
 import { useAuth } from '../contexts/AuthContext'
 import type { Product, ProductVariant, Audience } from '../types'
 import ReviewsList from '../components/reviews/ReviewsList'
+import SmartImg from '../components/ui/SmartImg'
 
 export default function ProductPage() {
   const { id } = useParams()
@@ -123,13 +124,13 @@ export default function ProductPage() {
           {/* Images */}
           <div className="space-y-3">
             <div className="aspect-square rounded-2xl overflow-hidden bg-zinc-50">
-              <img src={displayImage} alt={product.name} className="w-full h-full object-cover" />
+              <SmartImg eager src={displayImage} alt={product.name} className="w-full h-full object-cover" />
             </div>
             {images && images.length > 1 && (
               <div className="flex gap-2 overflow-x-auto pb-1">
                 {images.map((img, i) => (
                   <button key={i} onClick={() => setActiveImage(i)} className={`shrink-0 w-16 h-16 rounded-xl overflow-hidden border-2 transition-colors ${activeImage === i ? 'border-black' : 'border-transparent'}`}>
-                    <img src={img} alt="" className="w-full h-full object-cover" />
+                    <SmartImg src={img} alt="" className="w-full h-full object-cover" />
                   </button>
                 ))}
               </div>

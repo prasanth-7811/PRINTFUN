@@ -8,6 +8,7 @@ import { productService } from '../services/products'
 import type { Product } from '../types'
 import ReviewsList from '../components/reviews/ReviewsList'
 import { useState } from 'react'
+import SmartImg from '../components/ui/SmartImg'
 
 const FAQ_ITEMS = [
   { question: 'Can I upload my own design?', answer: 'Yes! You can upload PNG, JPG, or JPEG files up to 20MB. We recommend high-resolution files (300 DPI or above) for the best print quality.' },
@@ -26,7 +27,7 @@ function ProductCard({ product }: { product: Product }) {
   return (
     <div className="group bg-white rounded-2xl border border-zinc-100 overflow-hidden hover:shadow-lg transition-all duration-300">
       <div className="relative overflow-hidden aspect-square bg-zinc-50">
-        <img src={product.images?.[0] || PLACEHOLDER_IMAGE} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
+        <SmartImg src={product.images?.[0] || PLACEHOLDER_IMAGE} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy" />
         {product.is_new && (
           <span className="absolute top-3 left-3 bg-black text-white text-xs font-semibold px-2.5 py-1 rounded-full">New</span>
         )}

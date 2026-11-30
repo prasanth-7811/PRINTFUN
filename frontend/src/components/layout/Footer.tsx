@@ -56,7 +56,7 @@ export default function Footer() {
               {[
                 { label: 'Contact', to: '/contact' },
                 { label: 'FAQ', to: '/#faq' },
-                { label: 'Shipping', to: '/about' },
+                { label: 'Shipping', to: '/shipping' },
                 { label: 'Track Order', to: '/track-order' },
               ].map((item) => (
                 <li key={item.label}>
@@ -75,9 +75,14 @@ export default function Footer() {
           <div>
             <h4 className="text-white font-semibold text-sm mb-4">Company</h4>
             <ul className="space-y-2.5 text-sm">
-              {['About', 'Privacy Policy', 'Terms', 'Cancellation Policy'].map((item) => (
-                <li key={item}>
-                  <Link to={`/${item.toLowerCase().replace(/\s+/g, '-')}`} className="hover:text-white transition-colors">{item}</Link>
+              {[
+                { label: 'About', to: '/about' },
+                { label: 'Privacy Policy', to: '/privacy-policy' },
+                { label: 'Terms & Conditions', to: '/terms' },
+                { label: 'Cancellation & Refund', to: '/cancellation-policy' },
+              ].map((item) => (
+                <li key={item.label}>
+                  <Link to={item.to} className="hover:text-white transition-colors">{item.label}</Link>
                 </li>
               ))}
             </ul>

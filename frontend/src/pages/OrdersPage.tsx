@@ -4,6 +4,7 @@ import { Package, ChevronRight, X } from 'lucide-react'
 import { orderService } from '../services/orders'
 import type { Order } from '../types'
 import { CURRENCY, PLACEHOLDER_IMAGE } from '../config/brand'
+import SmartImg from '../components/ui/SmartImg'
 
 const STATUS_LABELS: Record<string, string> = {
   placed: 'Order Placed', confirmed: 'Confirmed', design_review: 'Design Review',
@@ -73,7 +74,7 @@ export default function OrdersPage() {
               <div className="flex gap-3 mb-4 overflow-x-auto pb-1">
                 {order.items.map(item => (
                   <div key={item.id} className="shrink-0 w-14 h-14 rounded-xl bg-zinc-100 overflow-hidden">
-                    <img src={item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-full h-full object-cover" />
+                    <SmartImg src={item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-full h-full object-cover" />
                   </div>
                 ))}
               </div>

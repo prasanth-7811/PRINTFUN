@@ -26,6 +26,7 @@ const AccountPage = lazy(() => import('./pages/AccountPage'))
 const AboutPage = lazy(() => import('./pages/AboutPage'))
 const ContactPage = lazy(() => import('./pages/ContactPage'))
 const TrackOrderPage = lazy(() => import('./pages/TrackOrderPage'))
+const PolicyPage = lazy(() => import('./pages/PolicyPage'))
 const AdminLoginPage = lazy(() => import('./pages/admin/AdminLoginPage'))
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
 const AdminOrdersPage = lazy(() => import('./pages/admin/AdminOrdersPage'))
@@ -90,6 +91,14 @@ export default function App() {
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/contact" element={<ContactPage />} />
                 <Route path="/track-order" element={<TrackOrderPage />} />
+                <Route path="/privacy-policy" element={<PolicyPage />} />
+                <Route path="/privacy" element={<PolicyPage />} />
+                <Route path="/terms" element={<PolicyPage />} />
+                <Route path="/terms-and-conditions" element={<PolicyPage />} />
+                <Route path="/cancellation-policy" element={<PolicyPage />} />
+                <Route path="/refund-policy" element={<PolicyPage />} />
+                <Route path="/shipping" element={<PolicyPage />} />
+                <Route path="/shipping-policy" element={<PolicyPage />} />
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/checkout" element={<VerifiedRoute><CheckoutPage /></VerifiedRoute>} />
                 <Route path="/order-success/:id" element={<ProtectedRoute><OrderSuccessPage /></ProtectedRoute>} />

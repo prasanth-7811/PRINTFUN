@@ -18,6 +18,7 @@ import { orderService } from '../../services/orders'
 import type { Order, OrderStatus } from '../../types'
 import OrderProduction from '../../components/admin/OrderProduction'
 import { STATUS_LABEL } from '../../components/orders/OrderTracker'
+import SmartImg from '../../components/ui/SmartImg'
 
 const ALL_STATUSES: OrderStatus[] = [
   'placed',
@@ -254,7 +255,7 @@ export default function AdminOrderDetailPage() {
 
                 return (
                   <div key={item.id} className="flex flex-col sm:flex-row gap-4 p-4 bg-zinc-50 rounded-2xl border border-zinc-100">
-                    <img
+                    <SmartImg
                       src={img}
                       alt={prod.name || 'Product'}
                       className="w-20 h-20 rounded-xl object-cover bg-zinc-200 shrink-0"

@@ -95,3 +95,21 @@ in a browser, 3D was rendered with software WebGL); the production database itse
 
 Note: your local `backend/.env` points at the production Supabase database. Running the backend or
 `seed.py` locally writes to live data. Use a separate `DATABASE_URL` for development.
+
+## 7. Update — 30 Nov 2026 (post-launch)
+
+- **Live order tracking:** customer order page and My Orders refresh automatically; public `/track-order`;
+  admin new-order alerts (pop-up, chime, tab title, badge) and live orders list. Slim order payloads for polling.
+- **Email verification:** 6-digit email codes only (no links). Codes are sent through **Resend** when
+  `RESEND_API_KEY` is set (Supabase is a stopgap until then, or with `EMAIL_VERIFICATION_PROVIDER=supabase`).
+  60 s per-account cooldown; 5 wrong attempts invalidate a code.
+- **Performance:** API runs in Vercel `hnd1` (Tokyo) next to the Supabase database (was `iad1`, USA);
+  catalogue loads in 3 queries instead of ~28; public catalogue responses edge-cached 15–60 s;
+  product photos served as WebP (7.3 MB → 1.0 MB). Products API: ~4 s → ~0.1–0.5 s.
+- **Fixed:** design-studio add-to-cart 500 (S3 bucket set without keys). Storage now requires bucket + both keys,
+  and any storage failure falls back to saving artwork inside the order.
+- **Policy pages** added: `/privacy-policy`, `/terms`, `/cancellation-policy`, `/shipping` (owner to review).
+- **Production DB:** `init-db` applied on 30 Nov 2026 (it had not been applied before; no orders were affected).
+
+Still open: rotate the admin password; set `RESEND_API_KEY` + `MAIL_FROM` (verified domain) in Vercel;
+add Razorpay live keys after KYC; either add AWS keys or remove `AWS_S3_BUCKET` in Vercel.

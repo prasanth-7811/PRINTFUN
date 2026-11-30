@@ -8,6 +8,7 @@ import api from '../services/api'
 import { getSavedCoupon, saveCoupon } from '../services/payments'
 import { useCartQuote } from '../hooks/useCartQuote'
 import PriceSummary from '../components/checkout/PriceSummary'
+import SmartImg from '../components/ui/SmartImg'
 
 /** True when a saved design JSON actually contains artwork (not just "[]"). */
 function hasLayers(json?: string | null) {
@@ -71,7 +72,7 @@ export default function CartPage() {
               <div key={item.id} className="bg-white rounded-2xl border border-zinc-100 p-5">
                 <div className="flex gap-4">
                   <div className="w-20 h-20 rounded-xl bg-zinc-100 overflow-hidden shrink-0">
-                    <img src={item.front_preview || item.back_preview || item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt={`${item.product?.name || 'Custom garment'} design preview`} className="w-full h-full object-cover" />
+                    <SmartImg src={item.front_preview || item.back_preview || item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt={`${item.product?.name || 'Custom garment'} design preview`} className="w-full h-full object-cover" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2">
