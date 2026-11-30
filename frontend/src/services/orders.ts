@@ -1,5 +1,5 @@
 import api from './api'
-import type { Order, Address } from '../types'
+import type { Order, Address, OrderTracking, AdminLiveFeed } from '../types'
 
 export const orderService = {
   async createOrder(data: {
@@ -21,6 +21,27 @@ export const orderService = {
     return res.data as Order
   },
 
+  async getTracking(id: number | string) {
+    const res = await api.get(`/orders/${id}/tracking`)
+    return res.data as OrderTracking
+  },
+
+  /** Public lookup (no login): order number + checkout email. */
+  async trackPublic(order_number: string, email: string) {
+    const res = await api.post('/orders/track', { order_number, email })
+    return res.data as OrderTracking
+  },
+
+  async adminLive(since = 0) {
+    const res = await api.get('/orders/admin/live', { params: { since } })
+    return res.data as AdminLiveFeed
+  },
+
+  async adminCouriers() {
+    const res = await api.get('/orders/admin/couriers')
+    return res.data as string[]
+  },
+
   async cancelOrder(id: number, reason: string) {
     const res = await api.post(`/orders/${id}/cancel`, { reason })
     return res.data
@@ -31,9 +52,9 @@ export const orderService = {
     return res.data
   },
 
-  async getAdminOrders(params?: { status?: string; page?: number }) {
+  async getAdminOrders(params?: { status?: string; page?: number; search?: string; payment_status?: string }) {
     const res = await api.get('/orders/admin/all', { params })
-    return res.data as { items: Order[]; total: number; page: number; pages: number }
+    return res.data as { items: Order[]; total: number; page: number; pages: number; latest_id: number }
   },
 
   async getAdminOrder(id: number | string) {
@@ -41,7 +62,7 @@ export const orderService = {
     return res.data as Order
   },
 
-  async updateOrderStatus(id: number | string, data: { status: string; note?: string; tracking_id?: string; courier?: string; estimated_delivery?: string }) {
+  async updateOrderStatus(id: number | string, data: { status: string; note?: string; tracking_id?: string; courier?: string; estimated_delivery?: string; admin_notes?: string }) {
     const res = await api.put(`/orders/admin/${id}/status`, data)
     return res.data as Order
   },

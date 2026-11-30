@@ -17,6 +17,7 @@ import { STORE_WHATSAPP_DISPLAY } from '../../utils/whatsapp'
 import { orderService } from '../../services/orders'
 import type { Order, OrderStatus } from '../../types'
 import OrderProduction from '../../components/admin/OrderProduction'
+import { STATUS_LABEL } from '../../components/orders/OrderTracker'
 
 const ALL_STATUSES: OrderStatus[] = [
   'placed',
@@ -72,6 +73,7 @@ export default function AdminOrderDetailPage() {
   const [trackingId, setTrackingId] = useState('')
   const [courier, setCourier] = useState('')
   const [note, setNote] = useState('')
+  const [eta, setEta] = useState('')
 
   const loadOrder = async () => {
     if (!id) return
@@ -83,6 +85,7 @@ export default function AdminOrderDetailPage() {
       setNewStatus(data.status)
       setTrackingId(data.tracking_id || '')
       setCourier(data.courier || '')
+      setEta(data.estimated_delivery || '')
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Could not load order details.')
     } finally {
@@ -102,9 +105,11 @@ export default function AdminOrderDetailPage() {
         status: newStatus,
         tracking_id: trackingId.trim() || undefined,
         courier: courier.trim() || undefined,
+        estimated_delivery: eta.trim() || undefined,
         note: note.trim() || undefined,
       })
-      setOrder(updated)
+      // Merge: the status response omits admin-only fields (payments, customer).
+      setOrder(prev => (prev ? { ...prev, ...updated } : updated))
       setShowModal(false)
       setNote('')
     } catch (err: any) {
@@ -244,7 +249,7 @@ export default function AdminOrderDetailPage() {
             <div className="space-y-4">
               {order.items?.map((item) => {
                 const prod = (item.product as any) || {}
-                const img = item.front_preview || item.back_preview || prod.images?.[0] || PLACEHOLDER_IMAGE
+                const img = item.front_preview || item.back_preview || item.image || prod.images?.[0] || PLACEHOLDER_IMAGE
                 const qty = Object.values(item.sizes || {}).reduce((a, b) => a + b, 0) || 1
 
                 return (
@@ -400,10 +405,14 @@ export default function AdminOrderDetailPage() {
                   </p>
                 )}
                 {order.tracking_id && (
-                  <p className="text-xs text-zinc-600 mt-1">
+                  <p className="text-xs text-zinc-600 mt-1 break-all">
                     Tracking ID: <strong className="font-mono text-zinc-900">{order.tracking_id}</strong>
                   </p>
                 )}
+                {order.estimated_delivery && <p className="text-xs text-zinc-600 mt-1">ETA: <strong className="text-zinc-900">{order.estimated_delivery}</strong></p>}
+                {order.tracking_url
+                  ? <a href={order.tracking_url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold underline mt-1 inline-block">Open courier tracking ↗</a>
+                  : order.tracking_id && <p className="text-[11px] text-zinc-400 mt-1">No automatic link for this courier. Paste the full https tracking URL as the tracking ID to give customers a clickable link.</p>}
               </div>
             )}
           </div>
@@ -435,11 +444,19 @@ export default function AdminOrderDetailPage() {
                 >
                   {ALL_STATUSES.map((s) => (
                     <option key={s} value={s}>
-                      {s.replace(/_/g, ' ')}
+                      {STATUS_LABEL[s] || s.replace(/_/g, ' ')}
                     </option>
                   ))}
                 </select>
               </div>
+
+              {['packed', 'shipped', 'out_for_delivery', 'printing', 'quality_check'].includes(newStatus) && (
+                <div>
+                  <label htmlFor="eta" className="text-xs font-semibold text-zinc-700 mb-1.5 block">Estimated delivery (shown to customer)</label>
+                  <input id="eta" type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(eta) ? eta : ''} onChange={(e) => setEta(e.target.value)}
+                    className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                </div>
+              )}
 
               {(newStatus === 'shipped' || newStatus === 'out_for_delivery') && (
                 <>
@@ -450,9 +467,13 @@ export default function AdminOrderDetailPage() {
                     <input
                       value={courier}
                       onChange={(e) => setCourier(e.target.value)}
-                      placeholder="Blue Dart, Delhivery, ST Courier..."
+                      list="courier-options"
+                      placeholder="Choose or type a courier"
                       className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black"
                     />
+                    <datalist id="courier-options">
+                      {['Delhivery', 'Shiprocket', 'Blue Dart', 'DTDC', 'India Post', 'Professional Couriers', 'ST Courier', 'Xpressbees', 'Ekart'].map(c => <option key={c} value={c} />)}
+                    </datalist>
                   </div>
                   <div>
                     <label className="text-xs font-semibold text-zinc-700 mb-1.5 block">
@@ -461,9 +482,10 @@ export default function AdminOrderDetailPage() {
                     <input
                       value={trackingId}
                       onChange={(e) => setTrackingId(e.target.value)}
-                      placeholder="e.g. BLUEDART-8821094"
+                      placeholder="AWB number, or full https:// tracking link"
                       className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black font-mono"
                     />
+                    <p className="text-[11px] text-zinc-400 mt-1">Delhivery, Shiprocket and Blue Dart get an automatic tracking link. For other couriers, paste the full tracking URL.</p>
                   </div>
                 </>
               )}

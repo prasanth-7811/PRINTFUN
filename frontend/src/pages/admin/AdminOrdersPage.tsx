@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { Search, Eye, RefreshCw, ShoppingBag, ArrowRight } from 'lucide-react'
 import { CURRENCY } from '../../config/brand'
@@ -43,24 +43,44 @@ export default function AdminOrdersPage() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
 
-  const fetchOrders = async (isManual = false) => {
-    if (isManual) setRefreshing(true)
-    else setLoading(true)
+  const [loadError, setLoadError] = useState('')
+  const [lastSync, setLastSync] = useState<number>(0)
+  const [freshIds, setFreshIds] = useState<Set<number>>(new Set())
+  const knownLatest = useRef(0)
+
+  const fetchOrders = async (mode: 'initial' | 'manual' | 'silent' = 'initial') => {
+    if (mode === 'manual') setRefreshing(true)
+    else if (mode === 'initial') setLoading(true)
     try {
       const res = await orderService.getAdminOrders({
         status: statusFilter !== 'all' ? statusFilter : undefined,
       })
-      setOrders(res.items || [])
-    } catch {
-      // Keep state if fetch fails
+      const items = res.items || []
+      // Highlight orders that arrived since the last refresh.
+      if (knownLatest.current) {
+        const fresh = items.filter(o => o.id > knownLatest.current).map(o => o.id)
+        if (fresh.length) {
+          setFreshIds(prev => new Set([...prev, ...fresh]))
+          setTimeout(() => setFreshIds(prev => { const n = new Set(prev); fresh.forEach(id => n.delete(id)); return n }), 60_000)
+        }
+      }
+      knownLatest.current = Math.max(knownLatest.current, res.latest_id || 0)
+      setOrders(items)
+      setLoadError('')
+      setLastSync(Date.now())
+    } catch (err: any) {
+      setLoadError(err?.response?.data?.message || 'Could not refresh orders. Retrying automatically.')
     } finally {
       setLoading(false)
-      if (isManual) setRefreshing(false)
+      if (mode === 'manual') setRefreshing(false)
     }
   }
 
   useEffect(() => {
     fetchOrders()
+    // Live: refresh silently every 20 s while this tab is visible.
+    const t = setInterval(() => { if (document.visibilityState === 'visible') fetchOrders('silent') }, 20_000)
+    return () => clearInterval(t)
   }, [statusFilter])
 
   const filtered = orders.filter((o) => {
@@ -88,12 +108,16 @@ export default function AdminOrdersPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500" title={lastSync ? `Last synced ${new Date(lastSync).toLocaleTimeString('en-IN')}` : ''}>
+            <span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75" /><span className="relative inline-flex rounded-full h-2 w-2 bg-green-500" /></span>
+            Live
+          </span>
           <span className="text-xs text-zinc-500 font-medium">
             {filtered.length} order{filtered.length === 1 ? '' : 's'}
           </span>
           <button
-            onClick={() => fetchOrders(true)}
+            onClick={() => fetchOrders('manual')}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-zinc-200 rounded-xl text-xs font-semibold text-zinc-700 hover:bg-zinc-50 transition-colors shadow-sm disabled:opacity-50"
           >
@@ -102,6 +126,7 @@ export default function AdminOrdersPage() {
           </button>
         </div>
       </div>
+      {loadError && <p className="text-xs text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2" role="alert">{loadError}</p>}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
@@ -161,9 +186,10 @@ export default function AdminOrdersPage() {
               </thead>
               <tbody className="divide-y divide-zinc-50">
                 {filtered.map((o) => (
-                  <tr key={o.id} className="hover:bg-zinc-50/70 transition-colors">
+                  <tr key={o.id} className={`transition-colors ${freshIds.has(o.id) ? 'bg-green-50 hover:bg-green-100/70' : 'hover:bg-zinc-50/70'}`}>
                     <td className="py-3 px-4 font-mono font-bold text-xs text-zinc-900">
                       #{o.order_number || o.id}
+                      {freshIds.has(o.id) && <span className="ml-2 align-middle text-[10px] font-sans font-bold text-white bg-green-600 rounded-full px-1.5 py-0.5">NEW</span>}
                     </td>
                     <td className="py-3 px-4">
                       <div className="font-semibold text-xs text-zinc-900">

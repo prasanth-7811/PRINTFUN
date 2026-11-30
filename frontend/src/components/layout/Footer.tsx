@@ -33,7 +33,7 @@ export default function Footer() {
             <ul className="space-y-2.5 text-sm">
               {['All Products', 'T-Shirts', 'Design Library', 'New Arrivals', 'Best Sellers'].map((item) => (
                 <li key={item}>
-                  <Link to="/shop" className="hover:text-white transition-colors">{item}</Link>
+                  <Link to={item === 'Design Library' ? '/design-library' : '/shop'} className="hover:text-white transition-colors">{item}</Link>
                 </li>
               ))}
             </ul>
@@ -53,9 +53,14 @@ export default function Footer() {
           <div>
             <h4 className="text-white font-semibold text-sm mb-4">Help</h4>
             <ul className="space-y-2.5 text-sm">
-              {['Contact', 'FAQ', 'Shipping', 'Track Order'].map((item) => (
-                <li key={item}>
-                  <Link to={`/${item.toLowerCase().replace(' ', '-')}`} className="hover:text-white transition-colors">{item}</Link>
+              {[
+                { label: 'Contact', to: '/contact' },
+                { label: 'FAQ', to: '/#faq' },
+                { label: 'Shipping', to: '/about' },
+                { label: 'Track Order', to: '/track-order' },
+              ].map((item) => (
+                <li key={item.label}>
+                  <Link to={item.to} className="hover:text-white transition-colors">{item.label}</Link>
                 </li>
               ))}
               <li>

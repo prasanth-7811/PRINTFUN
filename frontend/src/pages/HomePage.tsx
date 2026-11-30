@@ -225,7 +225,7 @@ export default function HomePage() {
       </section>
 
       {/* FAQ */}
-      <section className="py-20 bg-zinc-50">
+      <section id="faq" className="py-20 bg-zinc-50">
         <div className="max-w-3xl mx-auto px-4 sm:px-6">
           <div className="text-center mb-12">
             <p className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-3">FAQ</p>

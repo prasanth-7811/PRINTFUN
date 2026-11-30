@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Package, ChevronRight, X } from 'lucide-react'
 import { orderService } from '../services/orders'
@@ -23,16 +23,12 @@ const STATUS_COLORS: Record<string, string> = {
 }
 
 export default function OrdersPage() {
-  const [orders, setOrders] = useState<Order[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(false)
-
-  const load = () => {
-    setLoading(true)
-    setError(false)
-    orderService.getOrders().then(setOrders).catch(() => setError(true)).finally(() => setLoading(false))
-  }
-  useEffect(load, [])
+  // Refreshes every 30 s while the page is open so status changes appear live.
+  const { data: orders = [], isLoading: loading, isError: error, refetch } = useQuery({
+    queryKey: ['my-orders'], queryFn: orderService.getOrders,
+    refetchInterval: 30_000, refetchIntervalInBackground: false,
+  })
+  const load = () => { refetch() }
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin" aria-label="Loading orders" /></div>
 

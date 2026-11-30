@@ -163,6 +163,8 @@ export interface Order {
   estimated_delivery?: string
   tracking_id?: string
   courier?: string
+  tracking_url?: string | null
+  updated_at?: string
   payment_id?: string | null
   coupon_code?: string | null
   special_instructions?: string | null
@@ -242,6 +244,8 @@ export interface OrderItem {
   print_option_id?: string
   front_preview?: string | null
   back_preview?: string | null
+  /** supplier photo of the colour that was bought */
+  image?: string | null
   total: number
 }
 
@@ -328,4 +332,31 @@ export interface PaginatedResponse<T> {
 export interface ApiError {
   message: string
   errors?: Record<string, string[]>
+}
+
+
+/** Lightweight live-tracking payload (no artwork data). */
+export interface OrderTracking {
+  id: number
+  order_number: string
+  status: OrderStatus
+  payment_status: string
+  payment_method: string
+  tracking_id: string | null
+  courier: string | null
+  tracking_url: string | null
+  estimated_delivery: string | null
+  status_history: OrderStatusHistory[]
+  is_final: boolean
+  total?: number
+  created_at: string
+  updated_at: string
+}
+
+export interface AdminLiveFeed {
+  latest_id: number
+  new_orders: { id: number; order_number: string; total: number; customer: string | null; created_at: string }[]
+  status_counts: Record<string, number>
+  awaiting_action: number
+  open_design_requests: number
 }

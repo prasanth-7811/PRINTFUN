@@ -26,6 +26,7 @@ const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
 const AccountPage = lazy(() => import('./pages/AccountPage'))
 const AboutPage = lazy(() => import('./pages/AboutPage'))
 const ContactPage = lazy(() => import('./pages/ContactPage'))
+const TrackOrderPage = lazy(() => import('./pages/TrackOrderPage'))
 const AdminLoginPage = lazy(() => import('./pages/admin/AdminLoginPage'))
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
 const AdminOrdersPage = lazy(() => import('./pages/admin/AdminOrdersPage'))
@@ -89,6 +90,7 @@ export default function App() {
                 <Route path="/design-studio" element={<DesignStudioPage />} />
                 <Route path="/about" element={<AboutPage />} />
                 <Route path="/contact" element={<ContactPage />} />
+                <Route path="/track-order" element={<TrackOrderPage />} />
                 <Route path="/cart" element={<CartPage />} />
                 <Route path="/checkout" element={<VerifiedRoute><CheckoutPage /></VerifiedRoute>} />
                 <Route path="/order-success/:id" element={<ProtectedRoute><OrderSuccessPage /></ProtectedRoute>} />

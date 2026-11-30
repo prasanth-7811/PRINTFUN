@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import { BRAND } from '../config/brand'
+import LiveOrderAlerts, { useAdminLive } from '../components/admin/LiveOrderAlerts'
 
 const navItems = [
   { label: 'Dashboard', to: '/admin', icon: LayoutDashboard },
@@ -22,11 +23,19 @@ const navItems = [
 ]
 
 export default function AdminLayout() {
-  const { user, isAdmin, logout } = useAuth()
+  const { isAdmin } = useAuth()
+  if (!isAdmin) return <Navigate to="/admin/login" replace />
+  return <AdminShell />
+}
+
+function AdminShell() {
+  const { user, logout } = useAuth()
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
-
-  if (!isAdmin) return <Navigate to="/admin/login" replace />
+  const live = useAdminLive()
+  const badges: Record<string, number> = {
+    '/admin/orders': live.feed?.awaiting_action || 0,
+  }
 
   return (
     <div className="min-h-screen bg-zinc-50 flex">
@@ -53,7 +62,10 @@ export default function AdminLayout() {
               >
                 <Icon size={16} />
                 {label}
-                {active && <ChevronRight size={14} className="ml-auto" />}
+                {badges[to] ? (
+                  <span className={`ml-auto text-[10px] font-bold rounded-full px-1.5 py-0.5 ${active ? 'bg-black text-white' : 'bg-green-500 text-white'}`}
+                    title="Orders awaiting action (new or in design review)">{badges[to]}</span>
+                ) : active && <ChevronRight size={14} className="ml-auto" />}
               </Link>
             )
           })}
@@ -91,7 +103,10 @@ export default function AdminLayout() {
           <h1 className="text-sm font-semibold text-zinc-500">
             {navItems.find(n => location.pathname === n.to || (n.to !== '/admin' && location.pathname.startsWith(n.to)))?.label || 'Admin'}
           </h1>
-          <Link to="/" className="ml-auto text-xs text-zinc-400 hover:text-black">← View Store</Link>
+          <div className="ml-auto flex items-center gap-3">
+            <LiveOrderAlerts live={live} />
+            <Link to="/" className="text-xs text-zinc-400 hover:text-black">← View Store</Link>
+          </div>
         </header>
         <main className="flex-1 p-6">
           <Outlet />

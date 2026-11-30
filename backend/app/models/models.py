@@ -271,6 +271,16 @@ class Address(TimestampMixin, db.Model):
         }
 
 
+def _colour_image(item):
+    from ..services.tracking import colour_image
+    return colour_image(item)
+
+
+def _tracking_url(courier, tracking_id):
+    from ..services.tracking import tracking_url
+    return tracking_url(courier, tracking_id)
+
+
 class Order(TimestampMixin, db.Model):
     __tablename__ = 'orders'
     id = db.Column(db.Integer, primary_key=True)
@@ -305,6 +315,8 @@ class Order(TimestampMixin, db.Model):
             'address': self.address_snapshot, 'tracking_id': self.tracking_id,
             'courier': self.courier, 'estimated_delivery': self.estimated_delivery,
             'payment_id': self.payment_id, 'coupon_code': self.coupon_code,
+            'tracking_url': _tracking_url(self.courier, self.tracking_id),
+            'updated_at': self.updated_at.isoformat(),
             'special_instructions': self.special_instructions,
             'gst': (self.address_snapshot or {}).get('gst_amount', 0),
             'gst_percent': (self.address_snapshot or {}).get('gst_percent', 0),
@@ -349,6 +361,7 @@ class OrderItem(db.Model):
             'back_print_cost': float(self.back_print_cost or 0),
             'print_option_id': self.print_option_id or 'none',
             'front_preview': self.front_preview, 'back_preview': self.back_preview,
+            'image': _colour_image(self),
             'total': float(self.total or 0),
         }
 

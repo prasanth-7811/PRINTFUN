@@ -10,6 +10,7 @@ from ..services.pricing import quote_cart
 from ..services import razorpay
 from ..services.notify import notify_order_placed, notify_status_change, notify_design_request
 from ..services import inventory
+from ..services.tracking import order_summary, order_tracking, tracking_url, KNOWN_COURIERS
 from ..models import DesignChangeRequest
 from ..utils.images import clean_image_ref, ImageRefError
 
@@ -161,7 +162,38 @@ def create_order():
 def get_orders():
     user_id = get_jwt_identity()
     orders = Order.query.filter_by(user_id=user_id).order_by(Order.created_at.desc()).all()
-    return jsonify([o.to_dict() for o in orders])
+    return jsonify([order_summary(o) for o in orders])
+
+
+@orders_bp.route('/<int:order_id>/tracking', methods=['GET'])
+@jwt_required()
+def get_order_tracking(order_id):
+    """Lightweight status payload for live tracking (polled by the order page)."""
+    user_id = get_jwt_identity()
+    order = Order.query.filter_by(id=order_id, user_id=user_id).first_or_404()
+    return jsonify(order_tracking(order))
+
+
+@orders_bp.route('/track', methods=['POST'])
+@limiter.limit('10 per minute')
+def public_track():
+    """Track without signing in: order number + the email used at checkout."""
+    data = request.get_json(silent=True) or {}
+    number = (data.get('order_number') or '').strip().upper().lstrip('#')
+    email = (data.get('email') or '').strip().lower()
+    not_found = jsonify({'message': 'No order matches that order number and email.'}), 404
+    if not number or not email:
+        return jsonify({'message': 'Enter your order number and email.'}), 400
+    order = Order.query.filter_by(order_number=number).first()
+    if order is None:
+        return not_found
+    emails = {((order.address_snapshot or {}).get('email') or '').lower(),
+              (order.user.email.lower() if order.user else '')}
+    if email not in emails:
+        return not_found
+    info = order_tracking(order)
+    info.pop('total', None)          # keep the public view minimal
+    return jsonify(info)
 
 
 @orders_bp.route('/<int:order_id>', methods=['GET'])
@@ -215,11 +247,40 @@ def admin_get_orders():
         q = q.filter_by(status=status)
     if payment_status:
         q = q.filter_by(payment_status=payment_status)
+    search = (request.args.get('search') or '').strip()
+    if search:
+        q = q.filter(Order.order_number.ilike(f'%{search}%'))
     pagination = q.order_by(Order.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
+    latest = db.session.query(db.func.max(Order.id)).scalar() or 0
     return jsonify({
-        'items': [o.to_dict() for o in pagination.items],
+        'items': [order_summary(o, admin=True) for o in pagination.items],
         'total': pagination.total, 'page': page, 'pages': pagination.pages,
+        'latest_id': latest,
     })
+
+
+@orders_bp.route('/admin/live', methods=['GET'])
+@admin_required
+def admin_live():
+    """Tiny payload polled by the admin panel to surface new orders instantly."""
+    since = request.args.get('since', 0, type=int)
+    new = Order.query.filter(Order.id > since).order_by(Order.id.desc()).limit(20).all()
+    counts = dict(db.session.query(Order.status, db.func.count(Order.id)).group_by(Order.status).all())
+    return jsonify({
+        'latest_id': db.session.query(db.func.max(Order.id)).scalar() or 0,
+        'new_orders': [{'id': o.id, 'order_number': o.order_number, 'total': float(o.total),
+                        'customer': (o.address_snapshot or {}).get('full_name'),
+                        'created_at': o.created_at.isoformat()} for o in new] if since else [],
+        'status_counts': counts,
+        'awaiting_action': sum(counts.get(s, 0) for s in ('placed', 'design_review')),
+        'open_design_requests': DesignChangeRequest.query.filter_by(status='open').count(),
+    })
+
+
+@orders_bp.route('/admin/couriers', methods=['GET'])
+@admin_required
+def admin_couriers():
+    return jsonify(KNOWN_COURIERS)
 
 
 @orders_bp.route('/admin/<int:order_id>', methods=['GET'])
@@ -230,6 +291,7 @@ def admin_get_order(order_id):
     result['admin_notes'] = order.admin_notes
     result['customer'] = order.user.to_dict() if order.user else None
     result['payments'] = [p.to_dict() for p in order.payments]
+    result['tracking_url'] = tracking_url(order.courier, order.tracking_id)
     return jsonify(result)
 
 
@@ -263,9 +325,15 @@ def update_order_status(order_id):
     if new_status == 'cancelled' and order.status != 'cancelled':
         inventory.release(order)
     order.status = new_status
-    for field in ('tracking_id', 'courier', 'estimated_delivery'):
-        if data.get(field):
-            setattr(order, field, str(data[field]).strip()[:100])
+    if data.get('tracking_id'):
+        tid = str(data['tracking_id']).strip()
+        if tid.startswith('http') and not tid.startswith('https://'):
+            return jsonify({'message': 'Tracking links must start with https://'}), 400
+        order.tracking_id = tid[:100]
+    if data.get('courier'):
+        order.courier = str(data['courier']).strip()[:100]
+    if data.get('estimated_delivery'):
+        order.estimated_delivery = str(data['estimated_delivery']).strip()[:30]
     if 'admin_notes' in data:
         order.admin_notes = (data.get('admin_notes') or '')[:2000] or None
     note = (data.get('note') or '')[:1000] or None
