@@ -9,6 +9,12 @@ import { getSavedCoupon, saveCoupon } from '../services/payments'
 import { useCartQuote } from '../hooks/useCartQuote'
 import PriceSummary from '../components/checkout/PriceSummary'
 
+/** True when a saved design JSON actually contains artwork (not just "[]"). */
+function hasLayers(json?: string | null) {
+  if (!json) return false
+  try { const v = JSON.parse(json); return Array.isArray(v) && v.length > 0 } catch { return false }
+}
+
 export default function CartPage() {
   const { items, removeItem, count } = useCart()
   const { isAuthenticated } = useAuth()
@@ -97,8 +103,8 @@ export default function CartPage() {
 
                     {/* Design badges */}
                     <div className="flex gap-1.5 mt-2">
-                      {item.front_design && <span className="text-xs bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full">Front Print</span>}
-                      {item.back_design && <span className="text-xs bg-purple-50 text-purple-600 px-2 py-0.5 rounded-full">Back Print</span>}
+                      {hasLayers(item.front_design) && <span className="text-xs bg-indigo-50 text-indigo-600 px-2 py-0.5 rounded-full">Front Print</span>}
+                      {hasLayers(item.back_design) && <span className="text-xs bg-purple-50 text-purple-600 px-2 py-0.5 rounded-full">Back Print</span>}
                       {item.print_option_id && item.print_option_id !== 'none' && (
                         <span className="text-xs bg-zinc-100 text-zinc-600 px-2 py-0.5 rounded-full">
                           {PRINT_OPTIONS.find(o => o.id === item.print_option_id)?.label || 'Custom Print'}

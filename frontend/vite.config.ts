@@ -9,6 +9,8 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://localhost:5000',
+      // Local-disk uploads in development (production uses S3 or inline data).
+      '/uploads': 'http://localhost:5000',
     },
   },
 })

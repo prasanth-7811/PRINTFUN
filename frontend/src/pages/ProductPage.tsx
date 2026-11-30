@@ -27,6 +27,7 @@ export default function ProductPage() {
   const [variant, setVariant] = useState<ProductVariant | null>(null)
   const [selectedColour, setSelectedColour] = useState<string>('')
   const [sizeQty, setSizeQty] = useState<Record<string, number>>({})
+  const [cartError, setCartError] = useState('')
   const [wishlisted, setWishlisted] = useState(false)
   const [adding, setAdding] = useState(false)
 
@@ -46,7 +47,7 @@ export default function ProductPage() {
   if (isLoading || !product) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-20">
-        <div className="grid lg:grid-cols-2 gap-12 animate-pulse">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 animate-pulse">
           <div className="aspect-square bg-zinc-100 rounded-2xl" />
           <div className="space-y-4">
             <div className="h-8 bg-zinc-100 rounded w-2/3" />
@@ -90,6 +91,7 @@ export default function ProductPage() {
     if (!isAuthenticated) { navigate(`/login?redirect=/product/${product.id}`); return }
     const hex = variantColourObjects.find(c => c.name === selectedColour)?.hex || ''
     setAdding(true)
+    setCartError('')
     try {
       await addItem({
         product_id: product.id,
@@ -99,7 +101,8 @@ export default function ProductPage() {
         sizes: sizeQty,
       })
       navigate('/cart')
-    } catch {
+    } catch (err: any) {
+      setCartError(err?.response?.data?.message || 'Could not add to cart. Please try again.')
       setAdding(false)
     }
   }
@@ -116,7 +119,7 @@ export default function ProductPage() {
           <span className="text-zinc-700">{product.name}</span>
         </nav>
 
-        <div className="grid lg:grid-cols-2 gap-12">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 [&>*]:min-w-0">
           {/* Images */}
           <div className="space-y-3">
             <div className="aspect-square rounded-2xl overflow-hidden bg-zinc-50">
@@ -226,7 +229,7 @@ export default function ProductPage() {
                 {/* Colour */}
                 <div className="mb-6">
                   <p className="text-sm font-semibold text-zinc-900 mb-3">Colour: <span className="font-normal text-zinc-500">{selectedColour}</span></p>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {variantColourObjects.map(c => (
                       <button key={c.name} onClick={() => {
                         setSelectedColour(c.name)
@@ -295,6 +298,8 @@ export default function ProductPage() {
                 {unconfigured ? 'Not Available' : adding ? 'Adding…' : 'Add to Cart'}
               </button>
             </div>
+
+            {cartError && <p className="-mt-5 mb-6 text-sm text-red-600" role="alert">{cartError}</p>}
 
             {/* Trust badges */}
             <div className="flex flex-wrap gap-4 text-xs text-zinc-500">

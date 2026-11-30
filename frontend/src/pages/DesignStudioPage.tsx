@@ -363,9 +363,9 @@ export default function DesignStudioPage() {
 
   return (
     <div className="min-h-screen bg-zinc-50">
-      <div className="bg-white border-b border-zinc-100 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-16 z-20">
+      <div className="bg-white border-b border-zinc-100 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-y-2 sticky top-16 z-20">
         <div className="flex items-center gap-3">
-          <h1 className="font-black text-lg">Design Studio</h1>
+          <h1 className="font-black text-lg whitespace-nowrap">Design Studio</h1>
           <div className="flex items-center gap-1 bg-zinc-100 rounded-xl px-2 py-1">
             {(['front', 'back'] as const).map(v => (
               <button key={v} onClick={() => { setView(v); setSelectedId(null) }}
@@ -375,7 +375,7 @@ export default function DesignStudioPage() {
             ))}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-2 ml-auto">
           <button onClick={undo} disabled={historyIdx <= 0} className="p-2 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Undo"><Undo2 size={16} /></button>
           <button onClick={redo} disabled={historyIdx >= history.length - 1} className="p-2 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Redo"><Redo2 size={16} /></button>
           {selectedId && (

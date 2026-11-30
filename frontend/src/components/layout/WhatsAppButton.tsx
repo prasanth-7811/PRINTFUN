@@ -1,4 +1,5 @@
 import { MessageCircle } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
 import { BRAND } from '../../config/brand'
 import { waLink } from '../../utils/whatsapp'
 
@@ -9,6 +10,9 @@ const WHATSAPP_TEXT = `Hi ${BRAND.name}! I'd like to know more about your custom
  * Sits above the footer on every storefront page.
  */
 export default function WhatsAppButton() {
+  // Keep the floating button from covering the pay / checkout buttons.
+  const { pathname } = useLocation()
+  if (pathname === '/cart' || pathname === '/checkout') return null
   return (
     <a
       href={waLink(WHATSAPP_TEXT)}
