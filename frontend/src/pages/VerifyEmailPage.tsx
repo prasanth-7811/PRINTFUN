@@ -28,8 +28,8 @@ export default function VerifyEmailPage() {
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''))
   const [verifyingOtp, setVerifyingOtp] = useState(false)
-  const [resendArmed, setResendArmed] = useState(false)
-  const countdown = useCountdown(30, resendArmed)
+  const [resendArmed, setResendArmed] = useState(emailFromLink) // a code was just sent at sign-up
+  const countdown = useCountdown(60, resendArmed) // matches the server's 60 s cooldown
   const inputs = useRef<(HTMLInputElement | null)[]>([])
 
   const code = digits.join('')

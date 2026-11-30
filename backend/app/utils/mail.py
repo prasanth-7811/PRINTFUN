@@ -54,7 +54,9 @@ def _send_resend(to_addr, subject, html, text):
     }
     if text:
         params['text'] = text
-    resend.Emails.send(params)
+    result = resend.Emails.send(params)
+    if not (isinstance(result, dict) and result.get('id')):
+        raise MailError(f'Resend did not accept the email: {result!r}'[:300])
 
 
 def _send_brevo(to_addr, subject, html, text):
@@ -223,25 +225,37 @@ def send_verification_email(user, raw_token):
     )
 
 
-def send_otp_email(to_addr, name, otp):
+OTP_EMAILS = {
+    'verify': ('Your PRINTHEAVEN verification code',
+               'Use this code to verify your email address and finish creating your account.'),
+    'login': ('Your PRINTHEAVEN sign-in code',
+              'Use this code to sign in to your PRINTHEAVEN account.'),
+    'reset': ('Your PRINTHEAVEN password reset code',
+              'Use this code to reset your PRINTHEAVEN password. If you did not ask for this, ignore this email.'),
+}
+
+
+def send_otp_email(to_addr, name, otp, purpose='verify'):
+    """Email a 6-digit one-time code (sent through Resend in production)."""
+    import html as _html
+    subject, intro = OTP_EMAILS.get(purpose, OTP_EMAILS['verify'])
     body = (
-        '<p style="margin:0 0 4px;font-size:15px;color:#27272a;line-height:1.6;">'
-        'Use the code below to verify your email address and complete your registration.</p>'
+        f'<p style="margin:0 0 4px;font-size:15px;color:#27272a;line-height:1.6;">{intro}</p>'
         '<div style="margin:20px 0;text-align:center;">'
         f'<span style="font-size:36px;font-weight:900;letter-spacing:.2em;color:#0a0a0a;'
         'background:#f4f4f5;padding:16px 28px;border-radius:12px;display:inline-block;">'
         f'{otp}</span></div>'
         '<p style="margin:0;font-size:13px;color:#71717a;line-height:1.6;">'
-        'Enter this code on the registration page. Do not share it with anyone.</p>'
+        'Never share this code with anyone. PRINTHEAVEN will never ask you for it.</p>'
     )
     note = ('<p style="margin:20px 0 0;font-size:12px;color:#a1a1aa;">'
-            '⏱ This code expires in 10 minutes and can only be used once.</p>')
+            'This code expires in 10 minutes and can only be used once.</p>')
     return send_email(
         to_addr,
-        'Your PRINTHEAVEN Verification Code',
-        _layout(name, body, note),
-        text=(f'Hi {name},\n\nYour PRINTHEAVEN verification code is: {otp}\n\n'
-              'This code expires in 10 minutes and can only be used once.'),
+        f'{subject}: {otp}',
+        _layout(_html.escape(name or 'there'), body, note),
+        text=(f'Hi {name or "there"},\n\n{intro}\n\nYour code: {otp}\n\n'
+              'This code expires in 10 minutes and can only be used once. Never share it with anyone.'),
     )
 
 

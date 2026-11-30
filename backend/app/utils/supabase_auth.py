@@ -35,9 +35,21 @@ def _key():
 
 
 def is_configured():
-    if (os.environ.get('EMAIL_VERIFICATION_PROVIDER') or '').lower() == 'app':
+    """Whether Supabase should deliver the verification codes.
+
+    Resend is the provider: whenever RESEND_API_KEY is set, the app generates
+    the code and emails it through Resend (utils/mail.py). Supabase is used only
+    if explicitly chosen (EMAIL_VERIFICATION_PROVIDER=supabase) or as a stopgap
+    while no Resend key is configured, so sign-ups never break.
+    """
+    if not (_url() and _key()):
         return False
-    return bool(_url() and _key())
+    choice = (os.environ.get('EMAIL_VERIFICATION_PROVIDER') or '').lower()
+    if choice == 'supabase':
+        return True
+    if choice in ('resend', 'app'):
+        return False
+    return not os.environ.get('RESEND_API_KEY')
 
 
 def _post(path, payload):

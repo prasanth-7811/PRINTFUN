@@ -70,6 +70,24 @@ def _token_ok(user, claims):
     return user is not None and claims.get('tv') == user.token_version
 
 
+OTP_COOLDOWN_SECONDS = 60
+
+
+def _otp_cooldown(user, purpose):
+    """Seconds left before another code may be sent for this account/purpose (0 = allowed)."""
+    last = (AuthToken.query.filter_by(user_id=user.id, purpose=purpose)
+            .order_by(AuthToken.created_at.desc()).first())
+    if last is None:
+        return 0
+    elapsed = (datetime.utcnow() - last.created_at).total_seconds()
+    return max(0, int(OTP_COOLDOWN_SECONDS - elapsed))
+
+
+def _cooldown_response(seconds):
+    return jsonify({'message': f'Please wait {seconds} seconds before requesting another code.',
+                    'cooldown_seconds': seconds, 'retry_after': seconds}), 429
+
+
 def _sb_send(email):
     """Send a Supabase email code. Returns None on success, else an error response."""
     try:
@@ -154,7 +172,7 @@ def register():
     # Issue 6-digit email OTP (stored hashed in the database)
     email_otp, _ = issue_supabase_otp(user, purpose='verify_email_otp', email=user.email)
     try:
-        send_otp_email(user.email, user.name, email_otp)
+        send_otp_email(user.email, user.name, email_otp, purpose='verify')
     except MailError as exc:
         current_app.logger.error('Registration email failed for user %s: %s', user.id, exc)
         mail_error = 'Email delivery failed.'
@@ -201,10 +219,13 @@ def send_email_otp():
         return jsonify({'message': 'A 6-digit verification code has been sent to your email.',
                         'cooldown_seconds': 60, 'verified_provider': 'supabase_auth'}), 200
 
+    wait = _otp_cooldown(user, 'verify_email_otp')
+    if wait:
+        return _cooldown_response(wait)
     raw_otp, _ = issue_supabase_otp(user, purpose='verify_email_otp', email=user.email)
 
     try:
-        send_otp_email(user.email, user.name, raw_otp)
+        send_otp_email(user.email, user.name, raw_otp, purpose='verify')
     except MailError:
         return jsonify({'message': 'Failed to send verification email. Please try again.'}), 503
 
@@ -354,9 +375,12 @@ def send_login_otp():
                         'channel': 'email', 'destination_hint': user.email,
                         'cooldown_seconds': 60, 'verified_provider': 'supabase_auth'}), 200
 
+    wait = _otp_cooldown(user, 'login_otp')
+    if wait:
+        return _cooldown_response(wait)
     raw_otp, _ = issue_supabase_otp(user, purpose='login_otp', email=user.email)
     try:
-        send_otp_email(user.email, user.name, raw_otp)
+        send_otp_email(user.email, user.name, raw_otp, purpose='login')
     except MailError as exc:
         current_app.logger.error('Login OTP email failed for user %s: %s', user.id, exc)
         return jsonify({'message': 'We could not send the sign-in code right now. '
@@ -522,9 +546,12 @@ def forgot_password():
         if err is not None and err[1] == 503:
             return err
         return jsonify(generic), 200
+    wait = _otp_cooldown(user, 'reset_password_otp')
+    if wait:
+        return _cooldown_response(wait)
     raw_otp, _ = issue_supabase_otp(user, purpose='reset_password_otp', email=user.email)
     try:
-        send_otp_email(user.email, user.name, raw_otp)
+        send_otp_email(user.email, user.name, raw_otp, purpose='reset')
     except MailNotConfigured:
         return jsonify({'message': 'Password reset email is temporarily unavailable. '
                                    'Please contact support.'}), 503

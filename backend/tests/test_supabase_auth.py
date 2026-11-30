@@ -20,6 +20,7 @@ class Resp:
 def supabase(monkeypatch):
     monkeypatch.setenv('SUPABASE_URL', 'https://proj.supabase.co')
     monkeypatch.setenv('SUPABASE_ANON_KEY', 'anon-key')
+    monkeypatch.setenv('EMAIL_VERIFICATION_PROVIDER', 'supabase')
     calls = []
     good_code = {'value': '123456'}
 
@@ -130,6 +131,12 @@ def test_password_reset_code_without_supabase(client, app):
     bad = client.post('/api/auth/reset-password-code', json={
         'email': 'c@example.com', 'otp': '000000', 'new_password': 'NewPassw0rd!', 'confirm_password': 'NewPassw0rd!'})
     assert bad.status_code in (401, 400)
+    # wait out the 60 s per-account cooldown before asking for a fresh code
+    from datetime import datetime, timedelta
+    from app.extensions import db
+    from app.models import AuthToken
+    AuthToken.query.update({AuthToken.created_at: datetime.utcnow() - timedelta(seconds=61)})
+    db.session.commit()
     r2 = client.post('/api/auth/forgot-password', json={'email': 'c@example.com'})
     ok = client.post('/api/auth/reset-password-code', json={
         'email': 'c@example.com', 'otp': r2.get_json()['otp'], 'new_password': 'NewPassw0rd!', 'confirm_password': 'NewPassw0rd!'})
