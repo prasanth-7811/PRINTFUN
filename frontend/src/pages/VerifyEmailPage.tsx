@@ -21,40 +21,21 @@ const OTP_LENGTH = 6
 export default function VerifyEmailPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
-  const token = searchParams.get('token') || ''
-  const email = searchParams.get('email') || ''
+  const [email, setEmail] = useState(searchParams.get('email') || '')
+  const emailFromLink = !!searchParams.get('email')
   const next = searchParams.get('next') || ''
 
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''))
-  const [manualToken, setManualToken] = useState('')
   const [verifyingOtp, setVerifyingOtp] = useState(false)
   const [resendArmed, setResendArmed] = useState(false)
   const countdown = useCountdown(30, resendArmed)
   const inputs = useRef<(HTMLInputElement | null)[]>([])
 
   const code = digits.join('')
+  const lastAutoSubmitted = useRef('')
 
-  // Verify via link/token
-  const verify = async (raw: string) => {
-    setState({ kind: 'verifying' })
-    try {
-      const res = await authService.verifyEmail(raw)
-      setState({ kind: 'success' })
-      localStorage.setItem('token', res.token)
-      localStorage.setItem('user', JSON.stringify(res.user))
-      setTimeout(() => navigate(next ? `/${next.replace(/^\//, '')}` : '/'), 2200)
-    } catch (err: any) {
-      const body = err?.response?.data as AuthErrorResponse | undefined
-      setState({
-        kind: 'error',
-        message: body?.message || 'This verification link is invalid.',
-        expired: body?.expired,
-      })
-    }
-  }
-
-  // Verify via 6-digit OTP code directly in Supabase
+  // Verify the 6-digit code from the email
   const verifyCode = async (otpValue: string) => {
     if (!email) {
       setState({ kind: 'error', message: 'Email is required to verify OTP.' })
@@ -78,11 +59,6 @@ export default function VerifyEmailPage() {
     }
   }
 
-  // Arriving with ?token=… from the email is the primary path.
-  useEffect(() => {
-    if (token) verify(token)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token])
 
   const setDigit = (i: number, value: string) => {
     const clean = value.replace(/\D/g, '').slice(0, OTP_LENGTH)
@@ -138,12 +114,21 @@ export default function VerifyEmailPage() {
     }
   }
 
+  // Submit automatically when all 6 digits are in (once per code).
+  useEffect(() => {
+    if (code.length === OTP_LENGTH && email && !verifyingOtp && lastAutoSubmitted.current !== code) {
+      lastAutoSubmitted.current = code
+      verifyCode(code)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [code, email])
+
   if (state.kind === 'verifying') {
     return (
       <AuthLayout title="Verifying...">
         <div className="flex flex-col items-center gap-3 py-6">
           <Loader2 size={32} className="animate-spin text-zinc-400" />
-          <p className="text-sm text-zinc-500">Confirming your email address with Supabase...</p>
+          <p className="text-sm text-zinc-500">Confirming your email address...</p>
         </div>
       </AuthLayout>
     )
@@ -158,10 +143,10 @@ export default function VerifyEmailPage() {
           </div>
           <h2 className="text-xl font-black text-zinc-900 mb-1.5">EMAIL VERIFIED SUCCESSFULLY</h2>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-semibold mb-4">
-            <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Verified with Supabase
+            <span className="w-2 h-2 rounded-full bg-emerald-500"></span> Verified
           </div>
           <p className="text-sm text-zinc-500 leading-relaxed mb-6">
-            Your email is now verified in Supabase.<br />
+            Your email address is confirmed.<br />
             You can now log in and start designing.
           </p>
           <button
@@ -178,7 +163,7 @@ export default function VerifyEmailPage() {
   return (
     <AuthLayout
       title="Verify Your Email"
-      subtitle={email ? `Enter the code or click the link sent to ${email}` : 'Check your inbox for a verification code'}
+      subtitle={email && emailFromLink ? `Enter the 6-digit code we sent to ${email}` : 'Enter your email and the 6-digit code we sent you'}
     >
       {state.kind === 'error' && (
         <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-600 flex gap-2">
@@ -198,6 +183,15 @@ export default function VerifyEmailPage() {
       )}
 
       <div className="space-y-4">
+        {!emailFromLink && (
+          <div>
+            <label htmlFor="verify-email" className="text-xs font-semibold text-zinc-700 mb-1.5 block">Email address</label>
+            <input id="verify-email" type="email" value={email} onChange={e => setEmail(e.target.value.trim())} autoComplete="email"
+              placeholder="you@example.com"
+              className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+          </div>
+        )}
+
         {/* 6-Digit OTP Entry */}
         <div>
           <label className="text-xs font-bold text-zinc-500 uppercase tracking-wider block mb-2 flex items-center gap-1.5">
@@ -227,7 +221,7 @@ export default function VerifyEmailPage() {
             disabled={code.length < OTP_LENGTH || !email}
             onClick={() => verifyCode(code)}
           >
-            Verify with Supabase
+            Verify Email
           </SubmitButton>
         </div>
 
@@ -239,27 +233,6 @@ export default function VerifyEmailPage() {
           {countdown > 0 ? `Resend Code in ${countdown}s` : 'Resend Verification Code'}
         </button>
 
-        {/* Fallback to token link */}
-        <div className="border-t border-zinc-100 pt-3">
-          <label className="text-xs font-medium text-zinc-500 mb-1.5 block">
-            Or paste your verification link
-          </label>
-          <input
-            type="text"
-            value={manualToken}
-            onChange={(e) => setManualToken(e.target.value)}
-            placeholder="Paste the link or token from your email"
-            className="w-full px-4 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-black"
-          />
-          <button
-            onClick={() => manualToken.trim() && verify(extractToken(manualToken.trim()))}
-            disabled={!manualToken.trim()}
-            className="mt-2 w-full bg-zinc-100 text-zinc-800 py-2 rounded-xl font-semibold text-xs hover:bg-zinc-200 transition-colors disabled:opacity-40"
-          >
-            Verify via Link
-          </button>
-        </div>
-
         <p className="text-center text-sm text-zinc-500 pt-2">
           <Link to="/login" className="text-black font-medium hover:underline">
             Back to login
@@ -268,10 +241,4 @@ export default function VerifyEmailPage() {
       </div>
     </AuthLayout>
   )
-}
-
-/** Accept a full link or a bare token. */
-function extractToken(input: string): string {
-  const match = input.match(/[?&]token=([^&#]+)/)
-  return match ? decodeURIComponent(match[1]) : input
 }

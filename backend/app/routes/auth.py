@@ -134,13 +134,6 @@ def register():
         role='customer', email_verified=False,
     )
     db.session.add(user)
-    db.session.flush()
-
-    raw, token_hash = AuthToken.generate()
-    db.session.add(AuthToken(
-        user_id=user.id, purpose='verify_email', token_hash=token_hash,
-        expires_at=datetime.utcnow() + AuthToken.VERIFICATION_TTL,
-    ))
     db.session.commit()
 
     dev_link = None
@@ -161,24 +154,21 @@ def register():
     # Issue 6-digit email OTP (stored hashed in the database)
     email_otp, _ = issue_supabase_otp(user, purpose='verify_email_otp', email=user.email)
     try:
-        send_verification_email(user, raw)
         send_otp_email(user.email, user.name, email_otp)
     except MailError as exc:
         current_app.logger.error('Registration email failed for user %s: %s', user.id, exc)
         mail_error = 'Email delivery failed.'
     if current_app.config.get('DEV_RETURN_TOKEN'):
-        dev_link = f"{current_app.config['FRONTEND_URL']}/verify-email?token={raw}"
         dev_otp = email_otp
 
     resp = {
-        'message': ('Account created! Please check your email to verify your address.'
+        'message': ('Account created! Enter the 6-digit code we emailed you.'
                     if not mail_error else
                     'Account created, but we could not send the verification email right now. '
                     'Please use "Resend code" on the next screen in a few minutes.'),
         'email_sent': mail_error is None,
         'verification_required': True,
         'email': user.email,
-        'verification_link': dev_link,
         'email_otp': dev_otp,
         'verified_provider': 'supabase',
     }
@@ -275,97 +265,14 @@ def verify_email_otp():
 
 
 @auth_bp.route('/verify-email', methods=['POST'])
-@limiter.limit('20 per minute')
 def verify_email():
-    data = request.get_json(silent=True) or {}
-    raw = (data.get('token') or '').strip()
-    if not raw:
-        return jsonify({'message': 'Verification token is required.'}), 400
-
-    # Look up by hash without exposing which token was wrong.
-    for token in AuthToken.query.filter_by(
-        purpose='verify_email', used_at=None,
-    ).order_by(AuthToken.created_at.desc()).limit(50):
-        if token.verify(raw):
-            break
-    else:
-        token = None
-
-    if token is None:
-        return jsonify({'message': 'Invalid or already used verification link.'}), 400
-    if token.is_expired:
-        return jsonify({'message': 'This verification link has expired. '
-                                    'Request a new one.', 'expired': True}), 410
-
-    user = User.query.get(token.user_id)
-    if user is None:
-        return jsonify({'message': 'Account not found.'}), 404
-
-    token.used_at = datetime.utcnow()
-    user.email_verified = True
-    # Logging in is not enough; every stale token dies too.
-    user.token_version = (user.token_version or 1) + 1
-    AuthToken.query.filter_by(user_id=user.id, purpose='verify_email').filter(
-        AuthToken.used_at.is_(None)).update({'used_at': datetime.utcnow()})
-    db.session.commit()
-
-    return jsonify({
-        'message': 'EMAIL VERIFIED SUCCESSFULLY',
-        'user': user.to_dict(),
-        'token': _issue_token(user),
-    })
-
+    # Verification is by 6-digit email code only; links are no longer issued.
+    return jsonify({'message': 'Verification links are no longer used. Enter the 6-digit code from your email instead.', 'use_code': True}), 410
 
 @auth_bp.route('/resend-verification', methods=['POST'])
-@limiter.limit('3 per minute')
 def resend_verification():
-    data = request.get_json(silent=True) or {}
-    email = (data.get('email') or '').strip().lower()
-
-    # Generic response — never reveal whether the address is registered.
-    generic = {'message': 'If an unverified account exists for that address, '
-                          'a new verification link has been sent.',
-               'cooldown_seconds': RESEND_COOLDOWN_SECONDS}
-
-    user = User.query.filter_by(email=email).first()
-    if not user or user.email_verified:
-        return jsonify(generic), 200
-
-    if sb.is_configured():
-        err = _sb_send(user.email)
-        return err if err is not None else (jsonify({**generic, 'email_sent': True}), 200)
-
-    recent = AuthToken.query.filter(
-        AuthToken.user_id == user.id,
-        AuthToken.purpose == 'verify_email',
-        AuthToken.created_at >= datetime.utcnow() - timedelta(seconds=RESEND_COOLDOWN_SECONDS),
-    ).first()
-    if recent:
-        return jsonify({**generic, 'retry_after': RESEND_COOLDOWN_SECONDS}), 429
-
-    raw, token_hash = AuthToken.generate()
-    db.session.add(AuthToken(
-        user_id=user.id, purpose='verify_email', token_hash=token_hash,
-        expires_at=datetime.utcnow() + AuthToken.VERIFICATION_TTL,
-    ))
-    db.session.commit()
-
-    delivered = 'none'
-    dev_link = None
-    try:
-        delivered = send_verification_email(user, raw)
-    except MailError as exc:
-        current_app.logger.error('Verification email failed for user %s: %s', user.id, exc)
-        delivered = 'failed'
-        if isinstance(exc, MailNotConfigured):
-            return jsonify({'message': 'Email delivery is temporarily unavailable. '
-                                       'Please contact support.'}), 503
-    if current_app.config.get('DEV_RETURN_TOKEN'):
-        dev_link = f"{current_app.config['FRONTEND_URL']}/verify-email?token={raw}"
-
-    return jsonify({**generic, 'email_sent': delivered not in ('none', 'failed'),
-                    'verification_link': dev_link}), 200
-
+    # Verification is by 6-digit email code only; links are no longer issued.
+    return jsonify({'message': 'Use "Resend code" to get a new 6-digit verification code.', 'use_code': True}), 410
 
 @auth_bp.route('/login', methods=['POST'])
 @limiter.limit('20 per minute')
@@ -600,116 +507,43 @@ def change_password():
 @auth_bp.route('/forgot-password', methods=['POST'])
 @limiter.limit('3 per minute')
 def forgot_password():
+    """Email a 6-digit code for resetting the password (same reply whether or not the account exists)."""
     data = request.get_json(silent=True) or {}
     email = (data.get('email') or '').strip().lower()
     if not EMAIL_RE.match(email):
         return jsonify({'message': 'Enter a valid email address.'}), 400
-
-    # Generic response regardless of whether the account exists.
-    generic = {'message': 'If an account exists for that email, a password '
-                          'reset link has been sent to it.'}
-
+    generic = {'message': 'If an account exists for that email, we have sent a 6-digit '
+                          'code to reset your password.', 'method': 'code'}
     user = User.query.filter_by(email=email).first()
-    if sb.is_configured():
-        # Same response whether or not the account exists (no enumeration).
-        if user is not None and user.is_active:
-            err = _sb_send(user.email)
-            if err is not None and err[1] == 503:
-                return err
-        return jsonify({'message': 'If an account exists for that email, we have sent a 6-digit '
-                                   'code to reset your password.', 'method': 'code'}), 200
-    if not user:
+    if user is None or not user.is_active:
         return jsonify(generic), 200
-
-    # Only one live reset token per account at a time.
-    AuthToken.query.filter_by(
-        user_id=user.id, purpose='reset_password', used_at=None,
-    ).update({'used_at': datetime.utcnow()})
-
-    raw, token_hash = AuthToken.generate()
-    db.session.add(AuthToken(
-        user_id=user.id, purpose='reset_password', token_hash=token_hash,
-        expires_at=datetime.utcnow() + AuthToken.RESET_TTL,
-    ))
-    db.session.commit()
-
-    dev_link = None
+    if sb.is_configured():
+        err = _sb_send(user.email)
+        if err is not None and err[1] == 503:
+            return err
+        return jsonify(generic), 200
+    raw_otp, _ = issue_supabase_otp(user, purpose='reset_password_otp', email=user.email)
     try:
-        send_password_reset_email(user, raw)
+        send_otp_email(user.email, user.name, raw_otp)
     except MailNotConfigured:
         return jsonify({'message': 'Password reset email is temporarily unavailable. '
                                    'Please contact support.'}), 503
     except MailError as exc:
-        current_app.logger.error('Password reset email failed: %s', exc)
+        current_app.logger.error('Password reset code email failed: %s', exc)
+    resp = dict(generic)
     if current_app.config.get('DEV_RETURN_TOKEN'):
-        dev_link = f"{current_app.config['FRONTEND_URL']}/reset-password?token={raw}"
-
-    return jsonify({**generic, 'reset_link': dev_link}), 200
-
+        resp['otp'] = raw_otp
+    return jsonify(resp), 200
 
 @auth_bp.route('/reset-password', methods=['POST'])
-@limiter.limit('5 per minute')
 def reset_password():
-    data = request.get_json(silent=True) or {}
-    raw = (data.get('token') or '').strip()
-    new_password = data.get('new_password') or ''
-    confirm = data.get('confirm_password') or data.get('confirm') or ''
-
-    if not raw:
-        return jsonify({'message': 'Reset token is required.'}), 400
-
-    token = None
-    for candidate in AuthToken.query.filter_by(
-        purpose='reset_password', used_at=None,
-    ).order_by(AuthToken.created_at.desc()).limit(50):
-        if candidate.verify(raw):
-            token = candidate
-            break
-
-    if token is None:
-        return jsonify({'message': 'Invalid or already used reset link.'}), 400
-    if token.is_expired:
-        return jsonify({'message': 'This reset link has expired. '
-                                    'Request a new one.', 'expired': True}), 410
-
-    error = _validate_password(new_password)
-    if error:
-        return jsonify({'message': error, 'field': 'new_password'}), 400
-    if new_password != confirm:
-        return jsonify({'message': 'Passwords do not match.'}), 400
-
-    user = User.query.get(token.user_id)
-    if user is None:
-        return jsonify({'message': 'Account not found.'}), 404
-
-    token.used_at = datetime.utcnow()
-    # Password change invalidates every other session for this account.
-    user.set_password(new_password)
-    db.session.commit()
-
-    return jsonify({'message': 'PASSWORD RESET SUCCESSFUL'})
-
+    # Verification is by 6-digit email code only; links are no longer issued.
+    return jsonify({'message': 'Reset links are no longer used. Request a 6-digit code on the Forgot Password page.', 'use_code': True}), 410
 
 @auth_bp.route('/check-reset-token', methods=['POST'])
-@limiter.limit('20 per minute')
 def check_reset_token():
-    """Validate a reset token before rendering the new-password form."""
-    data = request.get_json(silent=True) or {}
-    raw = (data.get('token') or '').strip()
-    if not raw:
-        return jsonify({'message': 'Reset token is required.'}), 400
-
-    for candidate in AuthToken.query.filter_by(
-        purpose='reset_password', used_at=None,
-    ).order_by(AuthToken.created_at.desc()).limit(50):
-        if candidate.verify(raw):
-            if candidate.is_expired:
-                return jsonify({'message': 'This reset link has expired.',
-                                'expired': True}), 410
-            return jsonify({'valid': True, 'email': None})
-
-    return jsonify({'message': 'Invalid or already used reset link.'}), 400
-
+    # Verification is by 6-digit email code only; links are no longer issued.
+    return jsonify({'message': 'Reset links are no longer used. Request a 6-digit code on the Forgot Password page.', 'use_code': True}), 410
 
 @auth_bp.route('/reset-password-code', methods=['POST'])
 @limiter.limit('5 per minute')
@@ -720,8 +554,6 @@ def reset_password_with_code():
     code = (data.get('otp') or data.get('code') or '').strip()
     new_password = data.get('new_password') or ''
     confirm = data.get('confirm_password') or ''
-    if not sb.is_configured():
-        return jsonify({'message': 'Use the reset link sent to your email.'}), 400
     if not email or not code:
         return jsonify({'message': 'Email and code are required.'}), 400
     error = _validate_password(new_password)
@@ -732,9 +564,14 @@ def reset_password_with_code():
     user = User.query.filter_by(email=email).first()
     if user is None or not user.is_active:
         return jsonify({'message': 'Incorrect or expired code.'}), 401
-    ok, err = _sb_verify(user.email, code)
-    if not ok:
-        return err
+    if sb.is_configured():
+        ok, err = _sb_verify(user.email, code)
+        if not ok:
+            return err
+    else:
+        result = verify_supabase_otp(user, code, purpose='reset_password_otp', channel='email')
+        if not result['success']:
+            return jsonify({'message': result['message']}), result['status_code']
     user.set_password(new_password)      # signs out every other session
     user.email_verified = True
     db.session.commit()

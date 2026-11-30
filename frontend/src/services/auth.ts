@@ -41,10 +41,6 @@ export const authService = {
     }
   },
 
-  async verifyEmail(token: string) {
-    const res = await api.post('/auth/verify-email', { token })
-    return res.data as { message: string; user: User; token: string }
-  },
 
   async sendEmailOtp(email: string) {
     const res = await api.post('/auth/send-email-otp', { email })
@@ -66,15 +62,6 @@ export const authService = {
     }
   },
 
-  async resendVerification(email: string) {
-    const res = await api.post('/auth/resend-verification', { email })
-    return res.data as {
-      message: string
-      email_sent: boolean
-      retry_after?: number
-      verification_link?: string | null
-    }
-  },
 
   async login(identifier: string, password: string, remember_me = false) {
     const res = await api.post('/auth/login', { identifier, email: identifier, password, remember_me })
@@ -147,17 +134,5 @@ export const authService = {
     return res.data as { message: string }
   },
 
-  async checkResetToken(token: string) {
-    const res = await api.post('/auth/check-reset-token', { token })
-    return res.data as { valid: boolean }
-  },
 
-  async resetPassword(token: string, newPass: string) {
-    const res = await api.post('/auth/reset-password', {
-      token,
-      new_password: newPass,
-      confirm_password: newPass,
-    })
-    return res.data as { message: string }
-  },
 }

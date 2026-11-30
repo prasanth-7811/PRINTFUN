@@ -35,9 +35,9 @@ export default function ForgotPasswordPage() {
     setError('')
     setLoading(true)
     try {
-      const res = await authService.forgotPassword(email.trim().toLowerCase())
+      await authService.forgotPassword(email.trim().toLowerCase())
       // The response is deliberately generic — never reveals whether it exists.
-      if (res.method === 'code') setCodeMode(true)
+      setCodeMode(true)
       setSent(true)
     } catch (err: any) {
       setError(err?.response?.data?.message || 'Something went wrong. Please try again.')

@@ -101,3 +101,37 @@ def test_password_reset_with_code(client, supabase):
 def test_disabled_without_supabase_env(client):
     from app.utils import supabase_auth
     assert supabase_auth.is_configured() is False
+
+
+def test_link_endpoints_retired(client):
+    for path in ('/api/auth/verify-email', '/api/auth/resend-verification',
+                 '/api/auth/reset-password', '/api/auth/check-reset-token'):
+        r = client.post(path, json={'token': 'x', 'email': 'a@b.co'})
+        assert r.status_code == 410 and r.get_json()['use_code'] is True, path
+
+
+def test_register_without_supabase_sends_code_not_link(client, app):
+    app.config['DEV_RETURN_TOKEN'] = True          # dev mode exposes the code for testing
+    r = client.post('/api/auth/register', json={
+        'name': 'App User', 'email': 'app@example.com', 'password': 'Passw0rd!x',
+        'confirm_password': 'Passw0rd!x', 'accept_terms': True})
+    body = r.get_json()
+    assert r.status_code == 201 and 'verification_link' not in body and len(body['email_otp']) == 6
+    ok = client.post('/api/auth/verify-email-otp', json={'email': 'app@example.com', 'otp': body['email_otp']})
+    assert ok.status_code == 200 and ok.get_json()['user']['email_verified'] is True
+
+
+def test_password_reset_code_without_supabase(client, app):
+    app.config['DEV_RETURN_TOKEN'] = True
+    make_user('c@example.com')
+    r = client.post('/api/auth/forgot-password', json={'email': 'c@example.com'})
+    assert r.status_code == 200 and r.get_json()['method'] == 'code'
+    code = r.get_json()['otp']
+    bad = client.post('/api/auth/reset-password-code', json={
+        'email': 'c@example.com', 'otp': '000000', 'new_password': 'NewPassw0rd!', 'confirm_password': 'NewPassw0rd!'})
+    assert bad.status_code in (401, 400)
+    r2 = client.post('/api/auth/forgot-password', json={'email': 'c@example.com'})
+    ok = client.post('/api/auth/reset-password-code', json={
+        'email': 'c@example.com', 'otp': r2.get_json()['otp'], 'new_password': 'NewPassw0rd!', 'confirm_password': 'NewPassw0rd!'})
+    assert ok.status_code == 200
+    login(client, 'c@example.com', password='NewPassw0rd!')
