@@ -141,7 +141,10 @@ class Config:
     AWS_SECRET_ACCESS_KEY = os.environ.get('AWS_SECRET_ACCESS_KEY')
     AWS_S3_BUCKET = os.environ.get('AWS_S3_BUCKET')
     AWS_REGION = os.environ.get('AWS_REGION', 'ap-south-1')
-    USE_S3 = bool(os.environ.get('AWS_S3_BUCKET'))
+    # Cloud storage is on only when it can actually authenticate: a bucket name
+    # without keys used to switch it on and crash every upload.
+    USE_S3 = bool(os.environ.get('AWS_S3_BUCKET') and os.environ.get('AWS_ACCESS_KEY_ID')
+                  and os.environ.get('AWS_SECRET_ACCESS_KEY'))
 
     # --- Auth / email --------------------------------------------------------
     # Public frontend origin, used to build verification & reset links.

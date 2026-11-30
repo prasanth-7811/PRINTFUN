@@ -55,7 +55,11 @@ def save_upload(file, subfolder='designs'):
     key = f"{subfolder}/{uuid.uuid4().hex}_{stem}.{ext}"
 
     if use_s3:
-        return upload_bytes_to_s3(data, key, ALLOWED_FORMATS[fmt]), width, height
+        try:
+            return upload_bytes_to_s3(data, key, ALLOWED_FORMATS[fmt]), width, height
+        except Exception as exc:          # bad keys, bucket policy, network...
+            current_app.logger.error('S3 upload failed: %s', exc)
+            raise StorageNotConfigured('File storage is temporarily unavailable.') from exc
 
     path = os.path.join(current_app.config['UPLOAD_FOLDER'], *key.split('/'))
     os.makedirs(os.path.dirname(path), exist_ok=True)

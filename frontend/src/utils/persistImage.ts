@@ -26,10 +26,14 @@ export async function persistImage(src: string, name = 'artwork'): Promise<strin
     const res = await api.post('/designs/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })
     return res.data.url as string
   } catch (err: any) {
-    if (err?.response?.status === 503) {
-      storageUnavailable = true
+    const status = err?.response?.status
+    // Storage not configured, misconfigured or down (any 5xx), or a network
+    // hiccup: keep the image inline so the customer's order still goes through.
+    if (!status || status >= 500) {
+      if (status === 503) storageUnavailable = true
       return src
     }
+    // 4xx = the file itself was rejected (wrong type/too big): tell the customer.
     throw new Error(err?.response?.data?.message || 'Could not upload your artwork. Please try again.')
   }
 }

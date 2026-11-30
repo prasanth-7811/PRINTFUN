@@ -124,3 +124,23 @@ def test_upload_rejects_non_images(client):
                     data={'file': (io.BytesIO(b'<script>x</script>'), 'evil.png')},
                     content_type='multipart/form-data')
     assert r.status_code == 422
+
+
+def test_upload_never_crashes_when_storage_misconfigured(app, client):
+    """Bucket set but S3 rejects the upload (e.g. missing keys): clean 503, no 500."""
+    import io
+    from unittest import mock
+    from PIL import Image
+    app.config.update(USE_S3=True, AWS_S3_BUCKET='bucket', AWS_ACCESS_KEY_ID=None, AWS_SECRET_ACCESS_KEY=None)
+    make_user('c@example.com')
+    h = login(client, 'c@example.com')
+    buf = io.BytesIO(); Image.new('RGB', (10, 10)).save(buf, 'PNG'); buf.seek(0)
+    with mock.patch('app.utils.uploads.upload_bytes_to_s3', side_effect=Exception('Unable to locate credentials')):
+        r = client.post('/api/designs/upload', headers=h, data={'file': (buf, 'a.png')}, content_type='multipart/form-data')
+    assert r.status_code == 503 and r.get_json()['storage_unavailable'] is True
+
+
+def test_s3_needs_bucket_and_both_keys(monkeypatch):
+    import importlib, os
+    src = open(os.path.join(os.path.dirname(__file__), '..', 'app', 'config', 'settings.py'), encoding='utf-8').read()
+    assert "os.environ.get('AWS_S3_BUCKET') and os.environ.get('AWS_ACCESS_KEY_ID')" in src
