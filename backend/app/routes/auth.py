@@ -11,6 +11,7 @@ from ..utils.mail import (send_verification_email, send_password_reset_email, se
                           MailError, MailNotConfigured)
 from ..utils.supabase_otp import issue_supabase_otp, verify_supabase_otp
 from ..utils.otp import normalize_phone
+from ..utils import supabase_auth as sb
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -69,6 +70,33 @@ def _token_ok(user, claims):
     return user is not None and claims.get('tv') == user.token_version
 
 
+def _sb_send(email):
+    """Send a Supabase email code. Returns None on success, else an error response."""
+    try:
+        sb.send_email_code(email)
+        return None
+    except sb.SupabaseAuthError as exc:
+        current_app.logger.error('Supabase OTP send failed: %s (status %s)', exc, exc.status)
+        if exc.rate_limited:
+            return jsonify({'message': 'Please wait a minute before requesting another code.',
+                            'cooldown_seconds': 60}), 429
+        return jsonify({'message': 'We could not send the verification email right now. '
+                                   'Please try again in a few minutes.',
+                        'email_unavailable': True}), 503
+
+
+def _sb_verify(email, code):
+    """(ok, error_response) for a Supabase email code."""
+    try:
+        if sb.verify_email_code(email, code):
+            return True, None
+        return False, (jsonify({'message': 'Incorrect or expired code. Request a new one if needed.',
+                                'mismatch': True}), 401)
+    except sb.SupabaseAuthError as exc:
+        current_app.logger.error('Supabase OTP verify failed: %s', exc)
+        return False, (jsonify({'message': 'Verification is temporarily unavailable. Please try again.'}), 503)
+
+
 @auth_bp.route('/register', methods=['POST'])
 @limiter.limit('5 per minute')
 def register():
@@ -115,12 +143,23 @@ def register():
     ))
     db.session.commit()
 
-    # Issue 6-digit email OTP in Supabase
-    email_otp, _ = issue_supabase_otp(user, purpose='verify_email_otp', email=user.email)
-
     dev_link = None
     dev_otp = None
     mail_error = None
+    if sb.is_configured():
+        # Supabase Auth emails the 6-digit code and verifies it.
+        if _sb_send(user.email) is not None:
+            mail_error = 'Email delivery failed.'
+        return jsonify({
+            'message': ('Account created! Enter the 6-digit code we emailed you.' if not mail_error else
+                        'Account created, but we could not send the verification email right now. '
+                        'Please use "Resend code" on the next screen in a few minutes.'),
+            'email_sent': mail_error is None, 'verification_required': True,
+            'email': user.email, 'verified_provider': 'supabase_auth',
+        }), 201
+
+    # Issue 6-digit email OTP (stored hashed in the database)
+    email_otp, _ = issue_supabase_otp(user, purpose='verify_email_otp', email=user.email)
     try:
         send_verification_email(user, raw)
         send_otp_email(user.email, user.name, email_otp)
@@ -165,6 +204,13 @@ def send_email_otp():
     if user.email_verified:
         return jsonify({'message': 'This account is already verified. Please sign in.', 'already_verified': True}), 200
 
+    if sb.is_configured():
+        err = _sb_send(user.email)
+        if err is not None:
+            return err
+        return jsonify({'message': 'A 6-digit verification code has been sent to your email.',
+                        'cooldown_seconds': 60, 'verified_provider': 'supabase_auth'}), 200
+
     raw_otp, _ = issue_supabase_otp(user, purpose='verify_email_otp', email=user.email)
 
     try:
@@ -197,6 +243,16 @@ def verify_email_otp():
     user = User.query.filter_by(email=email).first()
     if not user:
         return jsonify({'message': 'Invalid or expired verification code.'}), 400
+
+    if sb.is_configured():
+        ok, err = _sb_verify(user.email, raw_otp)
+        if not ok:
+            return err
+        user.email_verified = True
+        user.token_version = (user.token_version or 1) + 1
+        db.session.commit()
+        return jsonify({'message': 'EMAIL VERIFIED SUCCESSFULLY', 'verified_via_supabase': True,
+                        'user': user.to_dict(), 'token': _issue_token(user)})
 
     result = verify_supabase_otp(user, raw_otp, purpose='verify_email_otp', channel='email')
     if not result['success']:
@@ -274,6 +330,10 @@ def resend_verification():
     user = User.query.filter_by(email=email).first()
     if not user or user.email_verified:
         return jsonify(generic), 200
+
+    if sb.is_configured():
+        err = _sb_send(user.email)
+        return err if err is not None else (jsonify({**generic, 'email_sent': True}), 200)
 
     recent = AuthToken.query.filter(
         AuthToken.user_id == user.id,
@@ -379,6 +439,14 @@ def send_login_otp():
     if not user.is_active:
         return jsonify({'message': 'Your account has been disabled. Contact support.'}), 403
 
+    if sb.is_configured():
+        err = _sb_send(user.email)
+        if err is not None:
+            return err
+        return jsonify({'message': f'A 6-digit verification code has been sent to {user.email}.',
+                        'channel': 'email', 'destination_hint': user.email,
+                        'cooldown_seconds': 60, 'verified_provider': 'supabase_auth'}), 200
+
     raw_otp, _ = issue_supabase_otp(user, purpose='login_otp', email=user.email)
     try:
         send_otp_email(user.email, user.name, raw_otp)
@@ -415,6 +483,19 @@ def verify_login_otp():
     user = _find_user_by_identifier(identifier)
     if not user:
         return jsonify({'message': 'Invalid verification code.'}), 400
+    if not user.is_active:
+        return jsonify({'message': 'Your account has been disabled. Contact support.'}), 403
+
+    if sb.is_configured():
+        ok, err = _sb_verify(user.email, raw_otp)
+        if not ok:
+            return err
+        user.email_verified = True          # receiving the code proves the address
+        user.last_login = datetime.utcnow()
+        user.token_version = (user.token_version or 1) + 1
+        db.session.commit()
+        return jsonify({'message': 'Signed in successfully', 'verified_via_supabase': True,
+                        'channel': 'email', 'user': user.to_dict(), 'token': _issue_token(user)}), 200
 
     result = verify_supabase_otp(user, raw_otp, purpose='login_otp', channel='email')
     if not result['success']:
@@ -529,6 +610,14 @@ def forgot_password():
                           'reset link has been sent to it.'}
 
     user = User.query.filter_by(email=email).first()
+    if sb.is_configured():
+        # Same response whether or not the account exists (no enumeration).
+        if user is not None and user.is_active:
+            err = _sb_send(user.email)
+            if err is not None and err[1] == 503:
+                return err
+        return jsonify({'message': 'If an account exists for that email, we have sent a 6-digit '
+                                   'code to reset your password.', 'method': 'code'}), 200
     if not user:
         return jsonify(generic), 200
 
@@ -620,3 +709,33 @@ def check_reset_token():
             return jsonify({'valid': True, 'email': None})
 
     return jsonify({'message': 'Invalid or already used reset link.'}), 400
+
+
+@auth_bp.route('/reset-password-code', methods=['POST'])
+@limiter.limit('5 per minute')
+def reset_password_with_code():
+    """Reset a password with the 6-digit code Supabase emailed."""
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip().lower()
+    code = (data.get('otp') or data.get('code') or '').strip()
+    new_password = data.get('new_password') or ''
+    confirm = data.get('confirm_password') or ''
+    if not sb.is_configured():
+        return jsonify({'message': 'Use the reset link sent to your email.'}), 400
+    if not email or not code:
+        return jsonify({'message': 'Email and code are required.'}), 400
+    error = _validate_password(new_password)
+    if error:
+        return jsonify({'message': error, 'field': 'new_password'}), 400
+    if new_password != confirm:
+        return jsonify({'message': 'Passwords do not match.'}), 400
+    user = User.query.filter_by(email=email).first()
+    if user is None or not user.is_active:
+        return jsonify({'message': 'Incorrect or expired code.'}), 401
+    ok, err = _sb_verify(user.email, code)
+    if not ok:
+        return err
+    user.set_password(new_password)      # signs out every other session
+    user.email_verified = True
+    db.session.commit()
+    return jsonify({'message': 'PASSWORD RESET SUCCESSFUL'})

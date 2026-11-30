@@ -4,7 +4,8 @@ import sys
 # Never let tests read the developer's .env (it points at the live database).
 os.environ['DATABASE_URL'] = 'sqlite://'
 for key in ('RESEND_API_KEY', 'BREVO_API_KEY', 'SMTP_HOST', 'AWS_S3_BUCKET',
-            'TWILIO_ACCOUNT_SID', 'WHATSAPP_TOKEN', 'MSG91_AUTH_KEY'):
+            'TWILIO_ACCOUNT_SID', 'WHATSAPP_TOKEN', 'MSG91_AUTH_KEY',
+            'SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_KEY'):
     os.environ[key] = ''
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

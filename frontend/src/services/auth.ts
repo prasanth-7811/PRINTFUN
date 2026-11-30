@@ -136,7 +136,15 @@ export const authService = {
 
   async forgotPassword(email: string) {
     const res = await api.post('/auth/forgot-password', { email })
-    return res.data as { message: string; reset_link?: string | null }
+    return res.data as { message: string; reset_link?: string | null; method?: 'code' }
+  },
+
+  /** Reset with the 6-digit code Supabase emailed. */
+  async resetPasswordWithCode(email: string, otp: string, newPass: string) {
+    const res = await api.post('/auth/reset-password-code', {
+      email, otp, new_password: newPass, confirm_password: newPass,
+    })
+    return res.data as { message: string }
   },
 
   async checkResetToken(token: string) {
