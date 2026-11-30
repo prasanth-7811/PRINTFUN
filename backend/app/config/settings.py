@@ -128,8 +128,13 @@ class Config:
     ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg'}
     SQLALCHEMY_ENGINE_OPTIONS = _engine_options(SQLALCHEMY_DATABASE_URI)
     # Supabase's pooler only — the listeners are registered in create_app().
+    # Only psycopg3 caches server-side prepared statements; with psycopg2 (what
+    # requirements.txt installs) the 'rollback' reset is enough, and skipping
+    # DEALLOCATE/CLOSE/RESET saves three database round trips per request.
     POOL_RESET_EVENTS = (
-        {'reset': _reset_pooled_connection} if _is_pooled(SQLALCHEMY_DATABASE_URI) else {}
+        {'reset': _reset_pooled_connection}
+        if _is_pooled(SQLALCHEMY_DATABASE_URI) and SQLALCHEMY_DATABASE_URI.startswith('postgresql+psycopg://')
+        else {}
     )
 
     AWS_ACCESS_KEY_ID = os.environ.get('AWS_ACCESS_KEY_ID')

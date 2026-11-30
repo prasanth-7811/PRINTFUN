@@ -176,3 +176,32 @@ def test_settings_write_requires_admin(client, catalog):
     h = login(client, 'c2@example.com')
     assert client.put('/api/admin/settings', headers=h, json={'delivery_base': 0}).status_code == 403
     assert client.put('/api/admin/settings', json={'delivery_base': 0}).status_code == 401
+
+
+def test_product_list_uses_constant_queries_and_caches(client, catalog, app):
+    from sqlalchemy import event
+    from app.extensions import db
+    from app.models import Product, ProductVariant
+    for i in range(5):     # more products must not mean more queries
+        p = Product(name=f'P{i}', slug=f'p{i}', type='Round Neck', base_price=399, is_active=True)
+        db.session.add(p); db.session.flush()
+        db.session.add(ProductVariant(product_id=p.id, name='V', slug='v', audience='adults', price=399,
+                                      colours=[{'name': 'Black', 'hex': '#000'}], sizes=['M']))
+    db.session.commit()
+    count = {'n': 0}
+    def before(*a, **k): count['n'] += 1
+    with app.app_context():
+        event.listen(db.engine, 'before_cursor_execute', before)
+        r = client.get('/api/products?per_page=50')
+        event.remove(db.engine, 'before_cursor_execute', before)
+    assert r.status_code == 200 and len(r.get_json()['items']) == 6
+    assert count['n'] <= 4, count['n']
+    assert 's-maxage' in r.headers['Cache-Control']
+    assert 'adults' in [v['audience'] for v in r.get_json()['items'][0]['variants']]
+    # admin view (include_inactive) is never cached
+    assert 's-maxage' not in client.get('/api/products?include_inactive=1').headers.get('Cache-Control', '')
+
+
+def test_settings_cache_only_for_anonymous(client, admin):
+    assert 's-maxage' in client.get('/api/admin/settings').headers['Cache-Control']
+    assert client.get('/api/admin/settings', headers=admin).headers['Cache-Control'] == 'no-store'

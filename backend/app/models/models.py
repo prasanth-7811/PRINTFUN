@@ -102,7 +102,11 @@ class Product(TimestampMixin, db.Model):
     inventory = db.relationship('Inventory', backref='product', lazy='dynamic')
     reviews = db.relationship('Review', backref='product', lazy='dynamic')
 
-    def to_dict(self):
+    def to_dict(self, variants=None, stock=None, include_variants=True):
+        """`variants`/`stock` may be preloaded (see routes/products.serialize_products)
+        so a list of products costs a fixed number of queries, not one per variant."""
+        if include_variants and variants is None:
+            variants = list(self.variants)
         return {
             'id': self.id, 'name': self.name, 'slug': self.slug, 'type': self.type,
             'description': self.description, 'material': self.material, 'fit': self.fit,
@@ -112,7 +116,8 @@ class Product(TimestampMixin, db.Model):
             'is_featured': self.is_featured, 'is_new': self.is_new, 'tags': self.tags or [],
             'audiences': self.audiences or [], 'gsm': self.gsm, 'fabric': self.fabric,
             'coming_soon': self.coming_soon,
-            'variants': [v.to_dict() for v in self.variants],
+            'variants': [v.to_dict(stock=None if stock is None else stock.get(v.id, {}))
+                         for v in variants] if include_variants else [],
         }
 
 
@@ -147,7 +152,7 @@ class ProductVariant(TimestampMixin, db.Model):
         """True when this variant has a price and at least one size/colour."""
         return bool(self.price is not None and self.sizes and self.colours)
 
-    def to_dict(self):
+    def to_dict(self, stock=None):
         return {
             'id': self.id, 'product_id': self.product_id, 'name': self.name,
             'slug': self.slug, 'audience': self.audience,
@@ -158,7 +163,7 @@ class ProductVariant(TimestampMixin, db.Model):
             'coming_soon': self.coming_soon,
             'configured': self.configured,
             # {colour: {size: stock}} for combinations the admin tracks.
-            'stock': self.stock_map(),
+            'stock': self.stock_map() if stock is None else stock,
         }
 
     def stock_map(self):
@@ -231,7 +236,7 @@ class CartItem(TimestampMixin, db.Model):
     def to_dict(self):
         return {
             'id': self.id, 'variant_id': self.variant_id,
-            'product': self.product.to_dict() if self.product else None,
+            'product': self.product.to_dict(include_variants=False) if self.product else None,
             'colour': self.colour, 'colour_hex': self.colour_hex, 'sizes': self.sizes,
             'front_design': self.front_design, 'back_design': self.back_design,
             'front_dimensions': self.front_dimensions, 'back_dimensions': self.back_dimensions,

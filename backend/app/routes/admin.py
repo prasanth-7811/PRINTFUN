@@ -308,6 +308,18 @@ def get_enquiries():
     return jsonify([e.to_dict() for e in enquiries])
 
 
+@admin_bp.after_request
+def _cache_public_settings(resp):
+    from flask import request as rq
+    # The storefront reads prices/charges here; cache briefly at the edge for
+    # anonymous reads only (the admin panel sends a token and always gets fresh data).
+    if rq.endpoint == 'admin.get_settings' and rq.method == 'GET' and 'Authorization' not in rq.headers             and resp.status_code == 200:
+        resp.headers['Cache-Control'] = 'public, max-age=0, s-maxage=15, stale-while-revalidate=45'
+    else:
+        resp.headers.setdefault('Cache-Control', 'no-store')
+    return resp
+
+
 @admin_bp.route('/settings', methods=['GET'])
 def get_settings():
     settings = Setting.query.all()

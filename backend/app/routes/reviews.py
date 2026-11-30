@@ -15,7 +15,9 @@ def get_reviews():
         q = q.filter_by(product_id=product_id)
     limit = min(request.args.get('limit', 100, type=int) or 100, 100)
     reviews = q.order_by(Review.created_at.desc()).limit(limit).all()
-    return jsonify([r.to_dict() for r in reviews])
+    resp = jsonify([r.to_dict() for r in reviews])
+    resp.headers['Cache-Control'] = 'public, max-age=0, s-maxage=60, stale-while-revalidate=120'
+    return resp
 
 
 @reviews_bp.route('', methods=['POST'])

@@ -8,6 +8,35 @@ from ..utils.uploads import save_upload, StorageNotConfigured
 
 products_bp = Blueprint('products', __name__)
 
+# Public catalogue responses may be cached briefly at Vercel's edge so repeat
+# visitors get instant pages; admin edits appear within ~15-60 s.
+PUBLIC_CACHE = 'public, max-age=0, s-maxage=15, stale-while-revalidate=45'
+
+
+def serialize_products(products):
+    """Serialise products with all variants + stock in 2 extra queries total."""
+    ids = [p.id for p in products]
+    if not ids:
+        return []
+    variants, stock = {}, {}
+    for v in ProductVariant.query.filter(ProductVariant.product_id.in_(ids)).order_by(ProductVariant.id):
+        variants.setdefault(v.product_id, []).append(v)
+    for row in Inventory.query.filter(Inventory.product_id.in_(ids)):
+        if row.variant_id is not None:
+            stock.setdefault(row.variant_id, {}).setdefault(row.colour, {})[row.size] = row.stock
+    return [p.to_dict(variants=variants.get(p.id, []), stock=stock) for p in products]
+
+
+@products_bp.after_request
+def _cache_public_reads(resp):
+    from flask import request as rq
+    if (rq.method == 'GET' and resp.status_code == 200 and 'Authorization' not in rq.headers
+            and not rq.args.get('include_inactive')):
+        resp.headers['Cache-Control'] = PUBLIC_CACHE
+    else:
+        resp.headers.setdefault('Cache-Control', 'no-store')
+    return resp
+
 ALLOWED_AUDIENCES = ('kids', 'adults')
 
 
@@ -69,7 +98,7 @@ def get_products():
     start = (page - 1) * per_page
     page_items = base[start:start + per_page]
     return jsonify({
-        'items': [p.to_dict() for p in page_items],
+        'items': serialize_products(page_items),
         'total': total,
         'page': page,
         'per_page': per_page,
@@ -117,13 +146,13 @@ def get_featured():
                 featured.append(p)
                 if len(featured) >= LIMIT:
                     break
-    return jsonify([p.to_dict() for p in featured])
+    return jsonify(serialize_products(featured))
 
 
 @products_bp.route('/<int:product_id>', methods=['GET'])
 def get_product(product_id):
     product = Product.query.get_or_404(product_id)
-    return jsonify(product.to_dict())
+    return jsonify(serialize_products([product])[0])
 
 
 # ---------------------------------------------------------------------------
