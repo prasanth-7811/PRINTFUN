@@ -39,11 +39,18 @@ def _clean_address(address):
     missing = [f for f in ADDRESS_REQUIRED if not clean[f]]
     if missing:
         return None, f'Address missing: {", ".join(missing)}.'
+    # Accept +91 / 0 prefixes and spaces, store a clean 10-digit Indian mobile.
     digits = ''.join(c for c in clean['phone'] if c.isdigit())
-    if len(digits) < 10:
-        return None, 'Enter a valid 10-digit mobile number.'
-    if not (clean['pincode'].isdigit() and len(clean['pincode']) == 6):
+    if len(digits) == 12 and digits.startswith('91'):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith('0'):
+        digits = digits[1:]
+    if not (len(digits) == 10 and digits[0] in '6789'):
+        return None, 'Enter a valid 10-digit mobile number (starts with 6, 7, 8 or 9).'
+    clean['phone'] = digits
+    if not (clean['pincode'].isdigit() and len(clean['pincode']) == 6 and clean['pincode'][0] != '0'):
         return None, 'Enter a valid 6-digit pincode.'
+    clean['gst'] = clean['gst'].upper().replace(' ', '')
     return clean, None
 
 

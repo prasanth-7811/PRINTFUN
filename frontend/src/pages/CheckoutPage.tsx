@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useCart } from '../contexts/CartContext'
@@ -13,6 +13,35 @@ import SmartImg from '../components/ui/SmartImg'
 
 const STATES = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal']
 
+const inputCls = 'w-full px-4 py-3 border border-zinc-200 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-black'
+
+/** As the customer types or pastes: keep digits, drop a +91 / 0 prefix, max 10 digits. */
+function cleanMobileInput(raw: string) {
+  let d = raw.replace(/\D/g, '')
+  if (d.length > 10 && d.startsWith('91')) d = d.slice(2)
+  if (d.length > 10 && d.startsWith('0')) d = d.slice(1)
+  if (d.startsWith('0')) d = d.slice(1)
+  return d.slice(0, 10)
+}
+
+/** 10-digit Indian mobile from any stored format (+91…, 0…, spaces). */
+function toMobile10(phone?: string | null) {
+  const d = (phone || '').replace(/\D/g, '')
+  return d.length >= 10 ? d.slice(-10) : d
+}
+
+function Field({ id, label, required, hint, children }: { id: string; label: string; required?: boolean; hint?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label htmlFor={id} className="text-sm font-medium text-zinc-700 mb-1.5 block">
+        {label}{required ? <span className="text-red-500"> *</span> : <span className="text-zinc-400 font-normal"> (optional)</span>}
+      </label>
+      {children}
+      {hint && <p id={`${id}-hint`} className="text-xs text-zinc-400 mt-1">{hint}</p>}
+    </div>
+  )
+}
+
 export default function CheckoutPage() {
   const { items, refresh } = useCart()
   const { user } = useAuth()
@@ -26,9 +55,29 @@ export default function CheckoutPage() {
     queryKey: ['payment-config'], queryFn: paymentService.getConfig, staleTime: 60_000,
   })
   const [address, setAddress] = useState<Address>({
-    full_name: user?.name || '', phone: user?.phone || '', email: user?.email || '',
+    full_name: user?.name || '', phone: toMobile10(user?.phone), email: user?.email || '',
     line1: '', line2: '', area: '', city: '', state: 'Tamil Nadu', pincode: '', gst: '', company: '', instructions: ''
   })
+
+  const topRef = useRef<HTMLDivElement>(null)
+  const [showBusiness, setShowBusiness] = useState(false)
+  const [showSummary, setShowSummary] = useState(false)
+
+  // Land at the top of the checkout whenever the step changes (on phones the
+  // "Continue" button is far down the page, so the next step would otherwise
+  // open above the screen).
+  const firstRender = useRef(true)
+  useEffect(() => {
+    if (firstRender.current) { firstRender.current = false; return }
+    topRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' as ScrollBehavior })
+  }, [step])
+
+  // Show a field's problem right where it is.
+  const fail = (message: string, fieldId?: string) => {
+    setError(message)
+    const el = fieldId ? document.getElementById(fieldId) : null
+    if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); (el as HTMLInputElement).focus({ preventScroll: true }) }
+  }
 
   const set = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setAddress(a => ({ ...a, [k]: e.target.value }))
@@ -36,8 +85,12 @@ export default function CheckoutPage() {
   const handleAddressSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
-    if (!/^\d{6}$/.test(address.pincode.trim())) { setError('Enter a valid 6-digit pincode.'); return }
-    if (address.phone.replace(/\D/g, '').length < 10) { setError('Enter a valid 10-digit mobile number.'); return }
+    if (!/^[6-9]\d{9}$/.test(address.phone)) return fail('Enter a valid 10-digit mobile number (starts with 6, 7, 8 or 9).', 'co-phone')
+    if (!/^[1-9]\d{5}$/.test(address.pincode.trim())) return fail('Enter a valid 6-digit pincode.', 'co-pincode')
+    if (address.gst && !/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(address.gst.trim().toUpperCase())) {
+      setShowBusiness(true)
+      return fail('GST number should be 15 characters, e.g. 33ABCDE1234F1Z5.', 'co-gst')
+    }
     setStep('payment')
   }
 
@@ -88,8 +141,9 @@ export default function CheckoutPage() {
 
   return (
     <div className="min-h-screen bg-zinc-50">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-10">
-        <h1 className="text-3xl font-black text-zinc-900 mb-2">Checkout</h1>
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10">
+        <div ref={topRef} className="scroll-mt-20" />
+        <h1 className="text-2xl sm:text-3xl font-black text-zinc-900 mb-2">Checkout</h1>
 
         {/* Steps */}
         <div className="flex items-center gap-3 mb-8">
@@ -102,64 +156,105 @@ export default function CheckoutPage() {
           ))}
         </div>
 
-        <div className="grid lg:grid-cols-3 gap-8">
+        {/* Phones: total visible straight away, details on tap */}
+        <div className="lg:hidden mb-4 bg-white rounded-2xl border border-zinc-100">
+          <button type="button" onClick={() => setShowSummary(v => !v)} aria-expanded={showSummary}
+            className="w-full flex items-center justify-between px-4 py-3 text-sm">
+            <span className="font-semibold text-zinc-800">{showSummary ? 'Hide' : 'Show'} order summary ({items.length} item{items.length === 1 ? '' : 's'})</span>
+            <span className="font-black text-zinc-900">{quote ? `${CURRENCY}${quote.total}` : '…'}</span>
+          </button>
+          {showSummary && (
+            <div className="px-4 pb-4 border-t border-zinc-100 pt-3">
+              <PriceSummary quote={quote ?? null} loading={isFetching}
+                error={quoteError ? 'Could not calculate the price. Please refresh the page.' : null} />
+            </div>
+          )}
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-6 lg:gap-8">
           <div className="lg:col-span-2">
             {step === 'address' && (
-              <form onSubmit={handleAddressSubmit} className="bg-white rounded-2xl border border-zinc-100 p-6 space-y-4">
-                <h2 className="font-bold text-lg text-zinc-900">Delivery Address</h2>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  {[
-                    { label: 'Full Name *', key: 'full_name', type: 'text', placeholder: 'Rahul Sharma', required: true },
-                    { label: 'Mobile *', key: 'phone', type: 'tel', placeholder: '+91 98765 43210', required: true },
-                    { label: 'Email *', key: 'email', type: 'email', placeholder: 'you@example.com', required: true },
-                    { label: 'Company Name', key: 'company', type: 'text', placeholder: 'Optional', required: false },
-                  ].map(f => (
-                    <div key={f.key}>
-                      <label className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label}</label>
-                      <input type={f.type} required={f.required} value={address[f.key as keyof Address] as string}
-                        onChange={set(f.key as keyof Address)} placeholder={f.placeholder}
-                        className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+              <form onSubmit={handleAddressSubmit} noValidate={false} className="bg-white rounded-2xl border border-zinc-100 p-5 sm:p-6 space-y-5">
+                <section className="space-y-4">
+                  <h2 className="font-bold text-lg text-zinc-900">Contact</h2>
+                  <Field id="co-name" label="Full name" required>
+                    <input id="co-name" required value={address.full_name} onChange={set('full_name')} autoComplete="name"
+                      placeholder="Name for delivery" className={inputCls} />
+                  </Field>
+                  <Field id="co-phone" label="Mobile number" required hint="The courier will call this number for delivery.">
+                    <div className="flex rounded-xl border border-zinc-200 focus-within:ring-2 focus-within:ring-black overflow-hidden">
+                      <span className="px-3 flex items-center text-sm text-zinc-500 bg-zinc-50 border-r border-zinc-200 select-none">+91</span>
+                      <input id="co-phone" required type="tel" inputMode="numeric" autoComplete="tel-national"
+                        placeholder="98765 43210" aria-describedby="co-phone-hint"
+                        value={address.phone} onChange={e => setAddress(a => ({ ...a, phone: cleanMobileInput(e.target.value) }))}
+                        className="flex-1 min-w-0 px-3 py-3 text-base sm:text-sm focus:outline-none tracking-wide" />
                     </div>
-                  ))}
-                  <div className="sm:col-span-2">
-                    <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Address Line 1 *</label>
-                    <input required value={address.line1} onChange={set('line1')} placeholder="House/Flat No., Street"
-                      className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                  </Field>
+                  <Field id="co-email" label="Email" required hint="Order updates are sent here.">
+                    <input id="co-email" required type="email" autoComplete="email" value={address.email || ''} onChange={set('email')}
+                      placeholder="you@example.com" className={inputCls} />
+                  </Field>
+                </section>
+
+                <section className="space-y-4 pt-1">
+                  <h2 className="font-bold text-lg text-zinc-900">Delivery address</h2>
+                  <Field id="co-line1" label="House / flat no., street" required>
+                    <input id="co-line1" required value={address.line1} onChange={set('line1')} autoComplete="address-line1"
+                      placeholder="12, Gandhi Street" className={inputCls} />
+                  </Field>
+                  <Field id="co-line2" label="Landmark">
+                    <input id="co-line2" value={address.line2 || ''} onChange={set('line2')} autoComplete="address-line2"
+                      placeholder="Near …" className={inputCls} />
+                  </Field>
+                  <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                    <Field id="co-pincode" label="Pincode" required>
+                      <input id="co-pincode" required inputMode="numeric" autoComplete="postal-code"
+                        value={address.pincode} onChange={e => setAddress(a => ({ ...a, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
+                        placeholder="600001" className={inputCls} />
+                    </Field>
+                    <Field id="co-area" label="Area" required>
+                      <input id="co-area" required value={address.area} onChange={set('area')} autoComplete="address-level3"
+                        placeholder="Locality" className={inputCls} />
+                    </Field>
+                    <Field id="co-city" label="City" required>
+                      <input id="co-city" required value={address.city} onChange={set('city')} autoComplete="address-level2"
+                        placeholder="Chennai" className={inputCls} />
+                    </Field>
+                    <Field id="co-state" label="State" required>
+                      <select id="co-state" required value={address.state} onChange={set('state')} autoComplete="address-level1"
+                        className={`${inputCls} bg-white`}>
+                        {STATES.map(s => <option key={s}>{s}</option>)}
+                      </select>
+                    </Field>
                   </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Address Line 2</label>
-                    <input value={address.line2 || ''} onChange={set('line2')} placeholder="Landmark, Area (optional)"
-                      className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
-                  </div>
-                  {[
-                    { label: 'Area *', key: 'area', placeholder: 'Locality / Area', required: true },
-                    { label: 'City *', key: 'city', placeholder: 'Chennai', required: true },
-                    { label: 'Pincode *', key: 'pincode', placeholder: '600001', required: true },
-                    { label: 'GST Number', key: 'gst', placeholder: 'Optional', required: false },
-                  ].map(f => (
-                    <div key={f.key}>
-                      <label className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label}</label>
-                      <input required={f.required} value={address[f.key as keyof Address] as string}
-                        onChange={set(f.key as keyof Address)} placeholder={f.placeholder}
-                        className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                  <Field id="co-notes" label="Delivery instructions">
+                    <textarea id="co-notes" value={address.instructions || ''} onChange={set('instructions')} rows={2}
+                      placeholder="Optional, e.g. call before delivery" className={`${inputCls} resize-none`} />
+                  </Field>
+                </section>
+
+                <section>
+                  <button type="button" onClick={() => setShowBusiness(v => !v)} aria-expanded={showBusiness}
+                    className="text-sm font-semibold text-zinc-700 underline underline-offset-2">
+                    {showBusiness ? 'Hide business details' : 'Buying for a business? Add company & GST'}
+                  </button>
+                  {showBusiness && (
+                    <div className="grid sm:grid-cols-2 gap-4 mt-4">
+                      <Field id="co-company" label="Company name">
+                        <input id="co-company" value={address.company || ''} onChange={set('company')} autoComplete="organization" className={inputCls} />
+                      </Field>
+                      <Field id="co-gst" label="GST number">
+                        <input id="co-gst" value={address.gst || ''} maxLength={15} placeholder="33ABCDE1234F1Z5"
+                          onChange={e => setAddress(a => ({ ...a, gst: e.target.value.toUpperCase().replace(/\s/g, '') }))}
+                          className={`${inputCls} uppercase`} />
+                      </Field>
                     </div>
-                  ))}
-                  <div>
-                    <label className="text-sm font-medium text-zinc-700 mb-1.5 block">State *</label>
-                    <select required value={address.state} onChange={set('state')}
-                      className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black bg-white">
-                      {STATES.map(s => <option key={s}>{s}</option>)}
-                    </select>
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Special Delivery Instructions</label>
-                    <textarea value={address.instructions || ''} onChange={set('instructions')} rows={2} placeholder="Any special instructions for delivery..."
-                      className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black resize-none" />
-                  </div>
-                </div>
-                {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
-                <button type="submit" className="w-full bg-black text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-zinc-800 transition-colors">
-                  Continue to Payment →
+                  )}
+                </section>
+
+                {error && <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl px-3 py-2" role="alert">{error}</p>}
+                <button type="submit" className="w-full bg-black text-white py-4 rounded-xl font-semibold text-base sm:text-sm hover:bg-zinc-800 transition-colors">
+                  Continue to Payment{quote ? ` · ${CURRENCY}${quote.total}` : ''} →
                 </button>
               </form>
             )}
@@ -169,6 +264,15 @@ export default function CheckoutPage() {
                 <div className="flex items-center gap-3">
                   <button onClick={() => setStep('address')} className="text-sm text-zinc-500 hover:text-black">← Back</button>
                   <h2 className="font-bold text-lg text-zinc-900">Payment Method</h2>
+                </div>
+
+                <div className="rounded-xl bg-zinc-50 p-4 text-sm text-zinc-700 flex justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wide mb-1">Delivering to</p>
+                    <p className="font-semibold text-zinc-900">{address.full_name} · +91 {address.phone}</p>
+                    <p className="break-words">{[address.line1, address.line2, address.area, address.city, address.state, address.pincode].filter(Boolean).join(', ')}</p>
+                  </div>
+                  <button onClick={() => setStep('address')} className="text-sm font-semibold underline shrink-0 self-start">Edit</button>
                 </div>
 
                 {configLoading ? (
@@ -202,8 +306,8 @@ export default function CheckoutPage() {
             )}
           </div>
 
-          {/* Order Summary */}
-          <div className="bg-white rounded-2xl border border-zinc-100 p-5 h-fit">
+          {/* Order Summary (desktop sidebar; phones use the bar above) */}
+          <div className="hidden lg:block bg-white rounded-2xl border border-zinc-100 p-5 h-fit lg:sticky lg:top-24">
             <h3 className="font-semibold text-sm text-zinc-900 mb-4">Order Summary</h3>
             <div className="space-y-3 mb-4">
               {items.map(item => (

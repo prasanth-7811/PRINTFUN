@@ -258,3 +258,18 @@ def test_notification_failure_never_fails_the_order(client, catalog, customer):
         r = client.post('/api/orders', headers=customer, json={'address': ADDRESS})
     assert r.status_code == 201
     assert Order.query.count() == 1
+
+
+@pytest.mark.parametrize('phone,ok,stored', [
+    ('9876543210', True, '9876543210'), ('+91 98765 43210', True, '9876543210'),
+    ('09876543210', True, '9876543210'), ('919876543210', True, '9876543210'),
+    ('12345', False, None), ('5876543210', False, None), ('98765432101', False, None),
+])
+def test_checkout_mobile_number(client, catalog, customer, phone, ok, stored):
+    add(client, customer, catalog['adult'], {'M': 1})
+    r = client.post('/api/orders', headers=customer, json={'address': {**ADDRESS, 'phone': phone}})
+    assert (r.status_code == 201) is ok, r.get_json()
+    if ok:
+        assert r.get_json()['address']['phone'] == stored
+    else:
+        assert 'mobile' in r.get_json()['message']
