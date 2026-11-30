@@ -5,7 +5,6 @@ export const orderService = {
   async createOrder(data: {
     address: Address
     coupon_code?: string
-    payment_method: string
     special_instructions?: string
   }) {
     const res = await api.post('/orders', data)

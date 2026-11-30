@@ -151,7 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         refresh,
         updateProfile,
         // Server-side role gating is authoritative; this is for UI only.
-        isAdmin: ['admin', 'manager', 'production', 'shipping'].includes(user?.role || ''),
+        isAdmin: user?.role === 'admin',
         isAuthenticated: !!token && !!user,
         isVerified: !!user?.email_verified,
         loading,

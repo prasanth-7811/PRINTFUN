@@ -6,13 +6,8 @@ import { ContactSection } from '../components/studio/ContactSection'
 import { CURRENCY, PLACEHOLDER_IMAGE } from '../config/brand'
 import { productService } from '../services/products'
 import type { Product } from '../types'
+import ReviewsList from '../components/reviews/ReviewsList'
 import { useState } from 'react'
-
-const REVIEWS = [
-  { name: 'Arjun Mehta', rating: 5, text: 'Absolutely love the quality! The print came out crisp and the fabric feels premium. Will definitely order again.', verified: true },
-  { name: 'Priya Sharma', rating: 5, text: 'The design studio is so easy to use. I uploaded my artwork and the final product looked exactly like the preview.', verified: true },
-  { name: 'Rahul Nair', rating: 4, text: 'Great experience overall. Fast delivery and the oversized fit is perfect. Slight delay in production but worth the wait.', verified: true },
-]
 
 const FAQ_ITEMS = [
   { question: 'Can I upload my own design?', answer: 'Yes! You can upload PNG, JPG, or JPEG files up to 20MB. We recommend high-resolution files (300 DPI or above) for the best print quality.' },
@@ -219,31 +214,14 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Reviews */}
-      <section className="py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <div className="text-center mb-12">
-            <p className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-3">Testimonials</p>
+      {/* Reviews — real, admin-approved reviews only; hidden when there are none */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 [&:not(:empty)]:pb-20">
+        <ReviewsList limit={3} title={
+          <div className="text-center mb-12 pt-20">
+            <p className="text-sm font-medium text-zinc-400 uppercase tracking-widest mb-3">Reviews</p>
             <h2 className="text-3xl sm:text-4xl font-black text-zinc-900">What Our Customers Say</h2>
           </div>
-          <div className="grid md:grid-cols-3 gap-6">
-            {REVIEWS.map((r) => (
-              <div key={r.name} className="bg-zinc-50 rounded-2xl p-6 border border-zinc-100">
-                <StarRating rating={r.rating} />
-                <p className="mt-4 text-zinc-700 text-sm leading-relaxed">"{r.text}"</p>
-                <div className="mt-5 flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-full bg-zinc-200 flex items-center justify-center font-bold text-zinc-600 text-sm">
-                    {r.name[0]}
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-900">{r.name}</p>
-                    {r.verified && <p className="text-xs text-green-600 font-medium">✓ Verified Purchase</p>}
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+        } />
       </section>
 
       {/* FAQ */}

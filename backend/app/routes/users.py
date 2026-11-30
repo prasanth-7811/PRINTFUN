@@ -8,7 +8,9 @@ users_bp = Blueprint('users', __name__)
 
 EMAIL_RE = re.compile(r'^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$')
 PHONE_RE = re.compile(r'^[0-9+()\-\s]{7,20}$')
-ALLOWED_ROLES = {'customer', 'admin', 'manager', 'production', 'shipping'}
+# The admin panel manages customers only. The single administrator account is
+# created and maintained through the server-side CLI (app/cli.py), never via the API.
+ALLOWED_ROLES = {'customer'}
 
 
 # ── CREATE ────────────────────────────────────────────────────────────────────
@@ -80,6 +82,9 @@ def get_user(user_id):
 def update_user(user_id):
     user = User.query.get_or_404(user_id)
     data = request.get_json(silent=True) or {}
+    if user.role != 'customer':
+        return jsonify({'message': 'The administrator account is managed from the server CLI, '
+                                   'not the admin panel.'}), 403
 
     if 'name' in data:
         name = data['name'].strip()
@@ -109,6 +114,8 @@ def update_user(user_id):
 
     if 'is_active' in data:
         user.is_active = bool(data['is_active'])
+        if not user.is_active:
+            user.token_version = (user.token_version or 1) + 1  # sign out now
 
     if 'email_verified' in data:
         user.email_verified = bool(data['email_verified'])
@@ -127,6 +134,8 @@ def update_user(user_id):
 @admin_required
 def delete_user(user_id):
     user = User.query.get_or_404(user_id)
+    if user.role != 'customer':
+        return jsonify({'message': 'The administrator account cannot be deactivated here.'}), 403
     user.is_active = False
     db.session.commit()
     return jsonify({'message': 'User deactivated.', 'id': user_id})

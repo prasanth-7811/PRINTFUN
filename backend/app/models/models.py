@@ -157,7 +157,15 @@ class ProductVariant(TimestampMixin, db.Model):
             'images': self.images or [], 'is_active': self.is_active,
             'coming_soon': self.coming_soon,
             'configured': self.configured,
+            # {colour: {size: stock}} for combinations the admin tracks.
+            'stock': self.stock_map(),
         }
+
+    def stock_map(self):
+        out = {}
+        for row in self.inventory:
+            out.setdefault(row.colour, {})[row.size] = row.stock
+        return out
 
 
 class Inventory(db.Model):
@@ -214,6 +222,9 @@ class CartItem(TimestampMixin, db.Model):
     delivery_cost = db.Column(db.Numeric(10, 2), default=0)
     print_option_id = db.Column(db.String(50), default='none')
     total = db.Column(db.Numeric(10, 2), nullable=False)
+    # Rendered mock-ups of the customised garment (URL or data URL).
+    front_preview = db.Column(db.Text)
+    back_preview = db.Column(db.Text)
 
     product = db.relationship('Product')
 
@@ -227,6 +238,7 @@ class CartItem(TimestampMixin, db.Model):
             'base_price': float(self.base_price), 'front_print_cost': float(self.front_print_cost),
             'back_print_cost': float(self.back_print_cost), 'delivery_cost': float(self.delivery_cost),
             'print_option_id': self.print_option_id or 'none',
+            'front_preview': self.front_preview, 'back_preview': self.back_preview,
             'total': float(self.total),
         }
 
@@ -292,9 +304,14 @@ class Order(TimestampMixin, db.Model):
             'payment_status': self.payment_status, 'payment_method': self.payment_method,
             'address': self.address_snapshot, 'tracking_id': self.tracking_id,
             'courier': self.courier, 'estimated_delivery': self.estimated_delivery,
+            'payment_id': self.payment_id, 'coupon_code': self.coupon_code,
+            'special_instructions': self.special_instructions,
+            'gst': (self.address_snapshot or {}).get('gst_amount', 0),
+            'gst_percent': (self.address_snapshot or {}).get('gst_percent', 0),
             'created_at': self.created_at.isoformat(),
             'items': [i.to_dict() for i in self.items],
             'status_history': [h.to_dict() for h in self.status_history],
+            'design_requests': [r.to_dict() for r in self.design_requests.order_by('created_at')],
         }
 
 
@@ -316,6 +333,9 @@ class OrderItem(db.Model):
     back_print_cost = db.Column(db.Numeric(10, 2), default=0)
     print_option_id = db.Column(db.String(50), default='none')
     total = db.Column(db.Numeric(10, 2))
+    variant_id = db.Column(db.Integer, db.ForeignKey('product_variants.id'))
+    front_preview = db.Column(db.Text)
+    back_preview = db.Column(db.Text)
 
     product = db.relationship('Product')
 
@@ -328,6 +348,7 @@ class OrderItem(db.Model):
             'base_price': float(self.base_price or 0), 'front_print_cost': float(self.front_print_cost or 0),
             'back_print_cost': float(self.back_print_cost or 0),
             'print_option_id': self.print_option_id or 'none',
+            'front_preview': self.front_preview, 'back_preview': self.back_preview,
             'total': float(self.total or 0),
         }
 
@@ -359,8 +380,10 @@ class Coupon(TimestampMixin, db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('products.id'))
 
     def to_dict(self):
-        return {'code': self.code, 'type': self.type, 'value': float(self.value),
-                'min_order': float(self.min_order), 'expiry': self.expiry.isoformat() if self.expiry else None}
+        return {'id': self.id, 'code': self.code, 'type': self.type, 'value': float(self.value),
+                'min_order': float(self.min_order or 0), 'max_uses': self.max_uses,
+                'used_count': self.used_count or 0, 'is_active': bool(self.is_active),
+                'expiry': self.expiry.isoformat() if self.expiry else None}
 
 
 class Review(TimestampMixin, db.Model):
@@ -375,11 +398,19 @@ class Review(TimestampMixin, db.Model):
     is_verified = db.Column(db.Boolean, default=False)
     is_approved = db.Column(db.Boolean, default=False)
 
-    def to_dict(self):
+    def to_dict(self, admin=False):
+        # Public reviews show only the reviewer's first name; contact details
+        # stay private. Admin views get the full account.
+        if admin:
+            user = self.user.to_dict() if self.user else None
+        else:
+            first = (self.user.name or '').split()[0] if self.user and self.user.name else 'Customer'
+            user = {'name': first}
         return {
             'id': self.id, 'rating': self.rating, 'text': self.text, 'image': self.image,
+            'product_id': self.product_id,
             'is_verified': self.is_verified, 'created_at': self.created_at.isoformat(),
-            'user': self.user.to_dict() if self.user else None,
+            'user': user,
         }
 
 
@@ -491,3 +522,64 @@ class AuthToken(db.Model):
             'expires_at': self.expires_at.isoformat(), 'used_at':
                 self.used_at.isoformat() if self.used_at else None,
         }
+
+
+class Payment(TimestampMixin, db.Model):
+    """One payment attempt against an order, as reported by the gateway.
+
+    An order is only marked paid after the gateway's signature has been
+    verified on the server (checkout callback or webhook). Unique gateway ids
+    stop the same payment from being recorded twice.
+    """
+    __tablename__ = 'payments'
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    provider = db.Column(db.String(30), nullable=False, default='razorpay')
+    mode = db.Column(db.String(10), nullable=False)                 # test | live
+    provider_order_id = db.Column(db.String(100), unique=True, index=True)
+    provider_payment_id = db.Column(db.String(100), unique=True, index=True)
+    amount = db.Column(db.Numeric(10, 2), nullable=False)           # rupees
+    currency = db.Column(db.String(3), nullable=False, default='INR')
+    # created | pending | paid | failed | refunded
+    status = db.Column(db.String(20), nullable=False, default='created', index=True)
+    method = db.Column(db.String(30))
+    error = db.Column(db.Text)
+    refunded_amount = db.Column(db.Numeric(10, 2), default=0)
+    raw = db.Column(db.JSON)
+
+    order = db.relationship('Order', backref=db.backref('payments', lazy='dynamic'))
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'order_id': self.order_id, 'provider': self.provider,
+            'mode': self.mode, 'provider_order_id': self.provider_order_id,
+            'provider_payment_id': self.provider_payment_id,
+            'amount': float(self.amount), 'currency': self.currency,
+            'status': self.status, 'method': self.method, 'error': self.error,
+            'refunded_amount': float(self.refunded_amount or 0),
+            'created_at': self.created_at.isoformat(),
+            'updated_at': self.updated_at.isoformat(),
+        }
+
+
+class DesignChangeRequest(TimestampMixin, db.Model):
+    """A customer's request to change the artwork on an order before printing."""
+    __tablename__ = 'design_change_requests'
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('orders.id'), nullable=False, index=True)
+    order_item_id = db.Column(db.Integer, db.ForeignKey('order_items.id'))
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    message = db.Column(db.Text, nullable=False)
+    side = db.Column(db.String(10))                 # front | back | None (message only)
+    new_artwork = db.Column(db.Text)                # URL or data URL of replacement art
+    status = db.Column(db.String(20), default='open', nullable=False)  # open | applied | declined
+    admin_response = db.Column(db.Text)
+
+    order = db.relationship('Order', backref=db.backref('design_requests', lazy='dynamic',
+                                                        cascade='all, delete-orphan'))
+
+    def to_dict(self):
+        return {'id': self.id, 'order_item_id': self.order_item_id, 'message': self.message,
+                'side': self.side, 'new_artwork': self.new_artwork, 'status': self.status,
+                'admin_response': self.admin_response, 'created_at': self.created_at.isoformat(),
+                'updated_at': self.updated_at.isoformat()}

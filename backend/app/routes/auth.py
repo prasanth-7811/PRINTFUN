@@ -7,7 +7,8 @@ from sqlalchemy import func
 from ..extensions import db, limiter
 from ..models import User, AuthToken
 from ..utils.auth import get_current_user
-from ..utils.mail import send_verification_email, send_password_reset_email, send_otp_email, MailError
+from ..utils.mail import (send_verification_email, send_password_reset_email, send_otp_email,
+                          MailError, MailNotConfigured)
 from ..utils.supabase_otp import issue_supabase_otp, verify_supabase_otp
 from ..utils.otp import normalize_phone
 
@@ -122,18 +123,20 @@ def register():
     mail_error = None
     try:
         send_verification_email(user, raw)
-        try:
-            send_otp_email(user.email, user.name, email_otp)
-        except Exception:
-            pass
+        send_otp_email(user.email, user.name, email_otp)
     except MailError as exc:
-        mail_error = str(exc)
+        current_app.logger.error('Registration email failed for user %s: %s', user.id, exc)
+        mail_error = 'Email delivery failed.'
     if current_app.config.get('DEV_RETURN_TOKEN'):
         dev_link = f"{current_app.config['FRONTEND_URL']}/verify-email?token={raw}"
         dev_otp = email_otp
 
     resp = {
-        'message': 'Account created! Please check your email to verify your address.',
+        'message': ('Account created! Please check your email to verify your address.'
+                    if not mail_error else
+                    'Account created, but we could not send the verification email right now. '
+                    'Please use "Resend code" on the next screen in a few minutes.'),
+        'email_sent': mail_error is None,
         'verification_required': True,
         'email': user.email,
         'verification_link': dev_link,
@@ -291,8 +294,12 @@ def resend_verification():
     dev_link = None
     try:
         delivered = send_verification_email(user, raw)
-    except MailError:
+    except MailError as exc:
+        current_app.logger.error('Verification email failed for user %s: %s', user.id, exc)
         delivered = 'failed'
+        if isinstance(exc, MailNotConfigured):
+            return jsonify({'message': 'Email delivery is temporarily unavailable. '
+                                       'Please contact support.'}), 503
     if current_app.config.get('DEV_RETURN_TOKEN'):
         dev_link = f"{current_app.config['FRONTEND_URL']}/verify-email?token={raw}"
 
@@ -343,7 +350,7 @@ def admin_login():
         return jsonify({'message': 'Incorrect email or password.'}), 401
     if not user.is_active:
         return jsonify({'message': 'Your account has been disabled.'}), 403
-    if user.role not in ('admin', 'manager', 'production', 'shipping'):
+    if user.role != 'admin':
         return jsonify({'message': 'Access denied: Administrator privileges required.'}), 403
 
     user.last_login = datetime.utcnow()
@@ -375,8 +382,11 @@ def send_login_otp():
     raw_otp, _ = issue_supabase_otp(user, purpose='login_otp', email=user.email)
     try:
         send_otp_email(user.email, user.name, raw_otp)
-    except MailError:
-        pass
+    except MailError as exc:
+        current_app.logger.error('Login OTP email failed for user %s: %s', user.id, exc)
+        return jsonify({'message': 'We could not send the sign-in code right now. '
+                                   'Please sign in with your password or try again later.',
+                        'email_unavailable': True}), 503
     msg = f'A 6-digit verification code has been sent to {user.email}.'
     resp = {
         'message': msg,
@@ -537,8 +547,11 @@ def forgot_password():
     dev_link = None
     try:
         send_password_reset_email(user, raw)
-    except MailError:
-        pass
+    except MailNotConfigured:
+        return jsonify({'message': 'Password reset email is temporarily unavailable. '
+                                   'Please contact support.'}), 503
+    except MailError as exc:
+        current_app.logger.error('Password reset email failed: %s', exc)
     if current_app.config.get('DEV_RETURN_TOKEN'):
         dev_link = f"{current_app.config['FRONTEND_URL']}/reset-password?token={raw}"
 

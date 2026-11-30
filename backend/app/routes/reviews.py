@@ -13,7 +13,8 @@ def get_reviews():
     q = Review.query.filter_by(is_approved=True)
     if product_id:
         q = q.filter_by(product_id=product_id)
-    reviews = q.order_by(Review.created_at.desc()).all()
+    limit = min(request.args.get('limit', 100, type=int) or 100, 100)
+    reviews = q.order_by(Review.created_at.desc()).limit(limit).all()
     return jsonify([r.to_dict() for r in reviews])
 
 
@@ -69,7 +70,7 @@ def admin_get_reviews():
     reviews = Review.query.order_by(Review.created_at.desc()).all()
     result = []
     for r in reviews:
-        d = r.to_dict()
+        d = r.to_dict(admin=True)
         d['product_name'] = r.product.name if r.product else 'Product'
         d['customer_name'] = r.user.name if r.user else 'Customer'
         result.append(d)

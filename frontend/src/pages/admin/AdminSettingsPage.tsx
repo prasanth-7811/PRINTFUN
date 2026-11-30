@@ -1,311 +1,205 @@
-import { useState, useEffect } from 'react'
-import { Save, Loader2, CreditCard, Mail, MessageCircle, Truck, Shield, Palette, Bell, Tag } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Store, Tag, Truck, Plug, CheckCircle2, XCircle } from 'lucide-react'
 import api from '../../services/api'
 
-const SETTINGS_TABS = [
-  { id: 'general', label: 'General', icon: Shield },
-  { id: 'pricing', label: 'Pricing', icon: Tag },
-  { id: 'delivery', label: 'Delivery', icon: Truck },
-  { id: 'payment', label: 'Payment', icon: CreditCard },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
-  { id: 'branding', label: 'Branding', icon: Palette },
+type Settings = Record<string, string | number>
+
+const TABS = [
+  { id: 'charges', label: 'Charges & GST', icon: Tag },
+  { id: 'delivery', label: 'Courier', icon: Truck },
+  { id: 'store', label: 'Store details', icon: Store },
+  { id: 'integrations', label: 'Integrations', icon: Plug },
+] as const
+
+const PRINT_FIELDS = [
+  { key: 'print_charge_logo_only', label: 'Logo only' },
+  { key: 'print_charge_front_print', label: 'Front print' },
+  { key: 'print_charge_back_print', label: 'Back print' },
+  { key: 'print_charge_front_logo_back', label: 'Front logo + back print' },
+  { key: 'print_charge_full_front_back', label: 'Full front + full back print' },
 ]
+const STORE_FIELDS = [
+  { key: 'store_name', label: 'Store name', type: 'text' },
+  { key: 'support_email', label: 'Support email', type: 'email' },
+  { key: 'support_phone', label: 'Support phone', type: 'tel' },
+  { key: 'whatsapp_number', label: 'WhatsApp number', type: 'tel' },
+  { key: 'store_address', label: 'Address', type: 'text' },
+  { key: 'instagram_url', label: 'Instagram URL', type: 'url' },
+  { key: 'facebook_url', label: 'Facebook URL', type: 'url' },
+  { key: 'youtube_url', label: 'YouTube URL', type: 'url' },
+]
+const EDITABLE = [...PRINT_FIELDS.map(f => f.key), 'delivery_base', 'delivery_kids_round_neck', 'gst_percent',
+  ...STORE_FIELDS.map(f => f.key)]
+
+interface Integrations {
+  payments: { enabled: boolean; mode: 'test' | 'live' | null; webhook_configured: boolean }
+  email: { enabled: boolean; provider: string | null; from: string; admin_notify_email: string }
+  storage: { enabled: boolean; bucket: string | null }
+  whatsapp: { enabled: boolean; alert_phone: string | null }
+  environment: string
+}
+
+function Status({ ok, label, detail }: { ok: boolean; label: string; detail: string }) {
+  return (
+    <div className="flex items-start gap-3 p-4 rounded-xl border border-zinc-100">
+      {ok ? <CheckCircle2 size={18} className="text-green-600 shrink-0 mt-0.5" /> : <XCircle size={18} className="text-red-500 shrink-0 mt-0.5" />}
+      <div>
+        <p className="text-sm font-semibold text-zinc-900">{label} <span className={`ml-1 text-xs font-medium ${ok ? 'text-green-600' : 'text-red-500'}`}>{ok ? 'Configured' : 'Not configured'}</span></p>
+        <p className="text-xs text-zinc-500 mt-0.5">{detail}</p>
+      </div>
+    </div>
+  )
+}
 
 export default function AdminSettingsPage() {
-  const [activeTab, setActiveTab] = useState('general')
+  const queryClient = useQueryClient()
+  const [tab, setTab] = useState<(typeof TABS)[number]['id']>('charges')
+  const [form, setForm] = useState<Settings>({})
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [settings, setSettings] = useState({
-    store_name: 'PRINTHEAVEN',
-    store_email: 'printheavenstudio@gmail.com',
-    store_phone: '9600650612',
-    store_address: 'Chennai, Tamil Nadu, India',
-    whatsapp_number: '9600650612',
-    instagram_url: 'https://instagram.com/printheaven',
-    facebook_url: 'https://facebook.com/printheaven',
-    youtube_url: 'https://youtube.com/@printheaven',
-    // Pricing — product base prices
-    price_round_neck_kids: 299,
-    price_round_neck_mens: 399,
-    price_polo_mens: 499,
-    price_polo_poly_cotton: 399,
-    price_hoodie: 599,
-    // Printing charges
-    print_logo_only: 70,
-    print_front: 100,
-    print_back: 100,
-    print_front_logo_back: 150,
-    print_full_front_back: 200,
-    // Courier
-    courier_kids_round_neck: 80,
-    delivery_base: 80,
-    // Payment
-    upi_enabled: true,
-    card_enabled: true,
-    netbanking_enabled: true,
-    cod_enabled: false,
-    // Notifications
-    email_enabled: true,
-    whatsapp_enabled: true,
-    sms_enabled: false,
-    // Branding
-    primary_color: '#18181b',
-    secondary_color: '#6366f1',
-    logo_url: '',
-  })
 
-  const fetchSettings = async () => {
-    try {
-      const res = await api.get('/admin/settings')
-      setSettings(prev => ({ ...prev, ...res.data }))
-    } catch {
-      // Use defaults
-    }
-  }
+  const settingsQ = useQuery({ queryKey: ['store-settings'], queryFn: async () => (await api.get('/admin/settings')).data as Settings })
+  const integrationsQ = useQuery({ queryKey: ['admin-integrations'], queryFn: async () => (await api.get('/admin/integrations')).data as Integrations })
 
   useEffect(() => {
-    fetchSettings()
-  }, [])
+    if (settingsQ.data) {
+      const picked: Settings = {}
+      for (const k of EDITABLE) picked[k] = settingsQ.data[k] ?? ''
+      setForm(picked)
+    }
+  }, [settingsQ.data])
 
-  const updateSetting = (key: string, value: any) => {
-    setSettings(prev => ({ ...prev, [key]: value }))
-  }
+  const set = (k: string, v: string) => setForm(f => ({ ...f, [k]: v }))
 
-  const handleSave = async () => {
+  const save = async () => {
     setSaving(true)
-    setSaved(false)
+    setMsg(null)
+    // Send only fields that have a value, so empty inputs never wipe a setting.
+    const payload: Settings = {}
+    for (const k of EDITABLE) if (form[k] !== '' && form[k] !== undefined) payload[k] = form[k]
     try {
-      await api.put('/admin/settings', settings)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 3000)
-    } catch (err) {
-      console.error('Failed to save settings', err)
+      await api.put('/admin/settings', payload)
+      await queryClient.invalidateQueries({ queryKey: ['store-settings'] })
+      setMsg({ ok: true, text: 'Saved. Customers see the new values immediately.' })
+    } catch (err: any) {
+      setMsg({ ok: false, text: err?.response?.data?.message || 'Could not save settings.' })
     } finally {
       setSaving(false)
     }
   }
 
-  const addDeliveryZone = () => {}
+  if (settingsQ.isLoading) return <div className="h-64 bg-zinc-100 rounded-2xl animate-pulse" />
+  if (settingsQ.isError) {
+    return (
+      <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-sm text-red-700">
+        Could not load settings, so editing is disabled to avoid overwriting them.
+        <button onClick={() => settingsQ.refetch()} className="ml-2 underline font-semibold">Retry</button>
+      </div>
+    )
+  }
+
+  const money = (key: string, label: string, hint?: string) => (
+    <div key={key}>
+      <label htmlFor={key} className="text-sm font-medium text-zinc-700 mb-1.5 block">{label}</label>
+      <div className="flex items-center gap-2">
+        <span className="text-sm text-zinc-400">₹</span>
+        <input id={key} type="number" min={0} step="1" value={form[key] ?? ''} onChange={e => set(key, e.target.value)}
+          className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+      </div>
+      {hint && <p className="text-xs text-zinc-400 mt-1">{hint}</p>}
+    </div>
+  )
+  const i = integrationsQ.data
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-black text-zinc-900">Settings</h1>
-        <p className="text-sm text-zinc-400 mt-1">Configure your store settings</p>
+        <p className="text-sm text-zinc-400 mt-1">Every value here is used live by cart, checkout and the design studio.</p>
       </div>
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 bg-zinc-50 rounded-2xl p-1">
-        {SETTINGS_TABS.map(({ id, label, icon: Icon }) => (
-          <button key={id} onClick={() => setActiveTab(id)}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${activeTab === id ? 'bg-white text-black shadow-sm' : 'text-zinc-500 hover:text-zinc-700'}`}>
-            <Icon size={14} />
-            {label}
+      <div className="flex flex-wrap gap-2 bg-zinc-50 rounded-2xl p-1" role="tablist">
+        {TABS.map(({ id, label, icon: Icon }) => (
+          <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all ${tab === id ? 'bg-white text-black shadow-sm' : 'text-zinc-500 hover:text-zinc-700'}`}>
+            <Icon size={14} /> {label}
           </button>
         ))}
       </div>
 
-      {/* Content */}
-      <div className="bg-white rounded-2xl border border-zinc-100 p-6">
-        {/* General */}
-        {activeTab === 'general' && (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-zinc-900">Store Information</h3>
-            <div className="grid sm:grid-cols-2 gap-4">
-              {[
-                { label: 'Store Name', key: 'store_name', type: 'text' },
-                { label: 'Email', key: 'store_email', type: 'email' },
-                { label: 'Phone', key: 'store_phone', type: 'tel' },
-                { label: 'WhatsApp Number', key: 'whatsapp_number', type: 'tel' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label}</label>
-                  <input type={f.type} value={settings[f.key]} onChange={e => updateSetting(f.key, e.target.value)}
-                    className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
-                </div>
-              ))}
-              <div className="sm:col-span-2">
-                <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Address</label>
-                <textarea value={settings.store_address} onChange={e => updateSetting('store_address', e.target.value)} rows={3}
-                  className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black resize-none" />
+      <div className="bg-white rounded-2xl border border-zinc-100 p-6 space-y-6">
+        {tab === 'charges' && (
+          <>
+            <div>
+              <h2 className="font-bold text-zinc-900">Printing charges (per garment)</h2>
+              <div className="grid sm:grid-cols-2 gap-4 mt-4">{PRINT_FIELDS.map(f => money(f.key, f.label))}</div>
+            </div>
+            <div>
+              <h2 className="font-bold text-zinc-900">GST</h2>
+              <div className="max-w-xs mt-4">
+                <label htmlFor="gst_percent" className="text-sm font-medium text-zinc-700 mb-1.5 block">GST rate (%)</label>
+                <input id="gst_percent" type="number" min={0} max={28} step="0.01" value={form.gst_percent ?? ''} onChange={e => set('gst_percent', e.target.value)}
+                  className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                <p className="text-xs text-zinc-400 mt-1">Added on top of (goods − discount + courier). Leave at 0 if your prices already include GST.</p>
               </div>
             </div>
+            <p className="text-sm text-zinc-500 bg-zinc-50 rounded-xl p-3">
+              Garment prices are set per product option on the <Link to="/admin/products" className="underline font-medium">Products</Link> page.
+            </p>
+          </>
+        )}
 
-            <h3 className="font-semibold text-zinc-900 mt-8">Social Links</h3>
-            <div className="grid sm:grid-cols-3 gap-4">
-              {[
-                { label: 'Instagram', key: 'instagram_url' },
-                { label: 'Facebook', key: 'facebook_url' },
-                { label: 'YouTube', key: 'youtube_url' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label} URL</label>
-                  <input type="url" value={settings[f.key]} onChange={e => updateSetting(f.key, e.target.value)} placeholder={`https://${f.label.toLowerCase()}.com/printheaven`}
-                    className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
-                </div>
-              ))}
-            </div>
+        {tab === 'delivery' && (
+          <div className="grid sm:grid-cols-2 gap-4">
+            {money('delivery_base', 'Courier charge (per cart line)', 'Applied to every product line unless a rule below applies.')}
+            {money('delivery_kids_round_neck', 'Courier charge: Kids Round Neck')}
           </div>
         )}
 
-        {/* Pricing */}
-        {activeTab === 'pricing' && (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-zinc-900">Product Base Prices (₹)</h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[
-                { label: 'Round Neck — Kids', key: 'price_round_neck_kids' },
-                { label: "Round Neck — Men's", key: 'price_round_neck_mens' },
-                { label: "Polo — Men's", key: 'price_polo_mens' },
-                { label: 'Polo — Poly Cotton', key: 'price_polo_poly_cotton' },
-                { label: 'Hoodie', key: 'price_hoodie' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label}</label>
-                  <input type="number" value={settings[f.key]} onChange={e => updateSetting(f.key, Number(e.target.value))} min={0}
-                    className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
-                </div>
-              ))}
-            </div>
-
-            <h3 className="font-semibold text-zinc-900 mt-6">Printing Charges (₹)</h3>
-            <p className="text-xs text-zinc-400">Charged per order (not per piece)</p>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[
-                { label: 'Logo Only', key: 'print_logo_only' },
-                { label: 'Front Print', key: 'print_front' },
-                { label: 'Back Print', key: 'print_back' },
-                { label: 'Front Logo + Back Print', key: 'print_front_logo_back' },
-                { label: 'Full Front + Full Back', key: 'print_full_front_back' },
-              ].map(f => (
-                <div key={f.key}>
-                  <label className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label}</label>
-                  <input type="number" value={settings[f.key]} onChange={e => updateSetting(f.key, Number(e.target.value))} min={0}
-                    className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Delivery */}
-        {activeTab === 'delivery' && (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-zinc-900">Courier Charges (₹)</h3>
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-700">
-              Kids Round Neck courier is fixed at ₹80 and cannot be changed here.
-            </div>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Kids Round Neck Courier (fixed)</label>
-                <input type="number" value={80} disabled
-                  className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm bg-zinc-50 text-zinc-400 cursor-not-allowed" />
-              </div>
-              <div>
-                <label className="text-sm font-medium text-zinc-700 mb-1.5 block">All Other Products — Courier Charge</label>
-                <input type="number" value={settings['delivery_base']} onChange={e => updateSetting('delivery_base', Number(e.target.value))} min={0}
+        {tab === 'store' && (
+          <div className="grid sm:grid-cols-2 gap-4">
+            {STORE_FIELDS.map(f => (
+              <div key={f.key}>
+                <label htmlFor={f.key} className="text-sm font-medium text-zinc-700 mb-1.5 block">{f.label}</label>
+                <input id={f.key} type={f.type} value={form[f.key] ?? ''} onChange={e => set(f.key, e.target.value)}
                   className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
               </div>
-            </div>
+            ))}
           </div>
         )}
 
-        {/* Payment */}
-        {activeTab === 'payment' && (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-zinc-900">Payment Methods</h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { key: 'upi_enabled', label: 'UPI', desc: 'Google Pay, PhonePe, Paytm', icon: 'upi' },
-                { key: 'card_enabled', label: 'Credit/Debit Card', desc: 'Visa, Mastercard, RuPay', icon: 'card' },
-                { key: 'netbanking_enabled', label: 'Net Banking', desc: 'All major banks', icon: 'netbanking' },
-                { key: 'cod_enabled', label: 'Cash on Delivery', desc: 'Pay on delivery', icon: 'cod' },
-              ].map(m => (
-                <label key={m.key} className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-colors ${settings[m.key] ? 'border-black bg-zinc-50' : 'border-zinc-100 hover:border-zinc-300'}`}>
-                  <input type="checkbox" checked={settings[m.key]} onChange={e => updateSetting(m.key, e.target.checked)} className="text-black" />
-                  <div>
-                    <p className="font-semibold text-sm text-zinc-900">{m.label}</p>
-                    <p className="text-xs text-zinc-400">{m.desc}</p>
-                  </div>
-                </label>
-              ))}
+        {tab === 'integrations' && (
+          integrationsQ.isLoading ? <div className="h-40 bg-zinc-100 rounded-xl animate-pulse" /> : !i ? (
+            <p className="text-sm text-red-600">Could not load integration status.</p>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-zinc-500">These are configured with environment variables on the server (never in this panel), so secrets are never shown or stored in the browser.</p>
+              <Status ok={i.payments.enabled} label="Razorpay payments"
+                detail={i.payments.enabled
+                  ? `${i.payments.mode === 'live' ? 'LIVE mode, real money.' : 'TEST mode, no real money.'} Webhook ${i.payments.webhook_configured ? 'configured' : 'NOT configured (set RAZORPAY_WEBHOOK_SECRET)'}.`
+                  : 'Set RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET. Until then orders are placed with payment pending.'} />
+              <Status ok={i.email.enabled} label="Email (OTP, order emails)"
+                detail={i.email.enabled ? `Provider: ${i.email.provider}. From: ${i.email.from}. Admin alerts to ${i.email.admin_notify_email}.` : 'Set RESEND_API_KEY and a verified MAIL_FROM address.'} />
+              <Status ok={i.storage.enabled} label="Cloud file storage"
+                detail={i.storage.enabled ? `Bucket: ${i.storage.bucket}` : 'Set the AWS_S3_* variables. Until then artwork is saved inside the order record.'} />
+              <Status ok={i.whatsapp.enabled} label="WhatsApp alerts"
+                detail={i.whatsapp.enabled ? `Store alerts to ${i.whatsapp.alert_phone}` : 'Optional. Set Twilio or Meta WhatsApp credentials to enable.'} />
+              <p className="text-xs text-zinc-400">Environment: {i.environment}</p>
             </div>
-          </div>
+          )
         )}
 
-        {/* Notifications */}
-        {activeTab === 'notifications' && (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-zinc-900">Notification Channels</h3>
-            <div className="space-y-4">
-              {[
-                { key: 'email_enabled', label: 'Email', desc: 'Order confirmations, shipping updates', icon: Mail },
-                { key: 'whatsapp_enabled', label: 'WhatsApp', desc: 'Real-time order notifications', icon: MessageCircle },
-                { key: 'sms_enabled', label: 'SMS', desc: 'Critical alerts only', icon: Bell },
-              ].map(n => (
-                <label key={n.key} className={`flex items-center gap-3 p-4 rounded-xl border-2 cursor-pointer transition-colors ${settings[n.key] ? 'border-black bg-zinc-50' : 'border-zinc-100 hover:border-zinc-300'}`}>
-                  <input type="checkbox" checked={settings[n.key]} onChange={e => updateSetting(n.key, e.target.checked)} className="text-black" />
-                  <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center shrink-0">
-                    <n.icon size={20} className="text-zinc-600" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm text-zinc-900">{n.label}</p>
-                    <p className="text-xs text-zinc-400">{n.desc}</p>
-                  </div>
-                </label>
-              ))}
-            </div>
+        {tab !== 'integrations' && (
+          <div className="flex items-center gap-3 pt-2 border-t border-zinc-100">
+            <button onClick={save} disabled={saving}
+              className="bg-black text-white px-6 py-2.5 rounded-xl text-sm font-semibold hover:bg-zinc-800 disabled:opacity-50">
+              {saving ? 'Saving…' : 'Save changes'}
+            </button>
+            {msg && <p className={`text-sm ${msg.ok ? 'text-green-600' : 'text-red-600'}`} role="status">{msg.text}</p>}
           </div>
         )}
-
-        {/* Branding */}
-        {activeTab === 'branding' && (
-          <div className="space-y-6">
-            <h3 className="font-semibold text-zinc-900">Brand Colors</h3>
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Primary Color</label>
-                <div className="flex items-center gap-3">
-                  <input type="color" value={settings.primary_color} onChange={e => updateSetting('primary_color', e.target.value)}
-                    className="w-12 h-12 rounded-lg border border-zinc-200 cursor-pointer" />
-                  <input type="text" value={settings.primary_color} onChange={e => updateSetting('primary_color', e.target.value)}
-                    className="flex-1 px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black font-mono" />
-                </div>
-              </div>
-              <div>
-                <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Secondary Color</label>
-                <div className="flex items-center gap-3">
-                  <input type="color" value={settings.secondary_color} onChange={e => updateSetting('secondary_color', e.target.value)}
-                    className="w-12 h-12 rounded-lg border border-zinc-200 cursor-pointer" />
-                  <input type="text" value={settings.secondary_color} onChange={e => updateSetting('secondary_color', e.target.value)}
-                    className="flex-1 px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black font-mono" />
-                </div>
-              </div>
-            </div>
-
-            <h3 className="font-semibold text-zinc-900">Logo</h3>
-            <div className="flex items-center gap-4">
-              <label className="w-24 h-24 rounded-lg border-2 border-dashed border-zinc-200 flex items-center justify-center cursor-pointer hover:border-zinc-400 transition-colors">
-                <input type="file" accept="image/*" className="hidden" />
-                {settings.logo_url ? (
-                  <img src={settings.logo_url} alt="Logo" className="w-full h-full object-contain p-2" />
-                ) : (
-                  <span className="text-zinc-400">Upload Logo</span>
-                )}
-              </label>
-              <span className="text-sm text-zinc-500">Recommended: 200x200px, PNG with transparency</span>
-            </div>
-          </div>
-        )}
-
-        {/* Save Button */}
-        <div className="flex justify-end pt-6 border-t border-zinc-100">
-          <button onClick={handleSave} disabled={saving} className="flex items-center gap-2 bg-black text-white px-6 py-3 rounded-xl font-semibold text-sm hover:bg-zinc-800 transition-colors disabled:opacity-50">
-            {saving ? <Loader2 size={18} className="animate-spin" /> : <Save size={18} />}
-            {saving ? 'Saving...' : 'Save Settings'}
-          </button>
-          {saved && <span className="ml-4 text-sm text-green-600 font-medium">✓ Settings saved!</span>}
-        </div>
       </div>
     </div>
   )

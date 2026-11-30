@@ -1,45 +1,88 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { useCart } from '../contexts/CartContext'
+import { useAuth } from '../contexts/AuthContext'
 import { orderService } from '../services/orders'
+import { paymentService, getSavedCoupon, saveCoupon } from '../services/payments'
+import { useCartQuote } from '../hooks/useCartQuote'
+import PriceSummary from '../components/checkout/PriceSummary'
 import { CURRENCY, PLACEHOLDER_IMAGE } from '../config/brand'
 import type { Address } from '../types'
 
-const STATES = ['Andhra Pradesh','Assam','Bihar','Delhi','Goa','Gujarat','Haryana','Karnataka','Kerala','Madhya Pradesh','Maharashtra','Odisha','Punjab','Rajasthan','Tamil Nadu','Telangana','Uttar Pradesh','West Bengal']
+const STATES = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal']
 
 export default function CheckoutPage() {
-  const { items, total, clearCart } = useCart()
+  const { items, refresh } = useCart()
+  const { user } = useAuth()
   const navigate = useNavigate()
   const [step, setStep] = useState<'address' | 'payment'>('address')
   const [loading, setLoading] = useState(false)
-  const [paymentMethod, setPaymentMethod] = useState('upi')
-  const [address, setAddress] = useState<Address>({
-    full_name: '', phone: '', email: '', line1: '', line2: '', area: '', city: '', state: 'Tamil Nadu', pincode: '', gst: '', company: '', instructions: ''
+  const [error, setError] = useState('')
+  const couponCode = getSavedCoupon()
+  const { data: quote, isFetching, error: quoteError } = useCartQuote(couponCode)
+  const { data: payConfig, isLoading: configLoading } = useQuery({
+    queryKey: ['payment-config'], queryFn: paymentService.getConfig, staleTime: 60_000,
   })
-
-  const delivery = items.reduce((sum, item) => sum + (item.delivery_cost || 0), 0)
-  const finalTotal = total + delivery
+  const [address, setAddress] = useState<Address>({
+    full_name: user?.name || '', phone: user?.phone || '', email: user?.email || '',
+    line1: '', line2: '', area: '', city: '', state: 'Tamil Nadu', pincode: '', gst: '', company: '', instructions: ''
+  })
 
   const set = (k: keyof Address) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setAddress(a => ({ ...a, [k]: e.target.value }))
 
   const handleAddressSubmit = (e: React.FormEvent) => {
     e.preventDefault()
+    setError('')
+    if (!/^\d{6}$/.test(address.pincode.trim())) { setError('Enter a valid 6-digit pincode.'); return }
+    if (address.phone.replace(/\D/g, '').length < 10) { setError('Enter a valid 10-digit mobile number.'); return }
     setStep('payment')
   }
 
-  const handlePayment = async () => {
+  const online = !!payConfig?.enabled
+
+  const handlePlaceOrder = async () => {
+    if (loading) return
     setLoading(true)
+    setError('')
+    let orderId: number | null = null
     try {
-      const order = await orderService.createOrder({ address, payment_method: paymentMethod })
-      await clearCart()
-      navigate(`/order-success/${order.id}`)
-    } catch {
-      // Mock success for dev
-      navigate('/order-success/mock-001')
+      const order = await orderService.createOrder({
+        address, coupon_code: quote?.coupon_code || undefined,
+        special_instructions: address.instructions || undefined,
+      })
+      orderId = order.id
+      saveCoupon('')
+      await refresh()               // the server emptied the cart
+      if (!order.payment_required) {
+        navigate(`/order-success/${order.id}`)
+        return
+      }
+      const outcome = await paymentService.payForOrder(order.id)
+      navigate(`/order-success/${order.id}`, { state: { payment: outcome } })
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || err?.message || 'Something went wrong. Please try again.'
+      if (orderId) {
+        // The order exists; payment can be retried from the order page.
+        navigate(`/order-success/${orderId}`, { state: { payment: { status: 'failed', message: msg } } })
+      } else {
+        setError(msg)
+      }
     } finally {
       setLoading(false)
     }
+  }
+
+  if (items.length === 0 && !loading) {
+    return (
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center px-4">
+        <div className="text-center">
+          <h1 className="text-2xl font-black text-zinc-900 mb-3">Your cart is empty</h1>
+          <button onClick={() => navigate('/shop')} className="bg-black text-white px-6 py-3 rounded-xl font-semibold text-sm">Shop now</button>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -113,6 +156,7 @@ export default function CheckoutPage() {
                       className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black resize-none" />
                   </div>
                 </div>
+                {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
                 <button type="submit" className="w-full bg-black text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-zinc-800 transition-colors">
                   Continue to Payment →
                 </button>
@@ -126,29 +170,32 @@ export default function CheckoutPage() {
                   <h2 className="font-bold text-lg text-zinc-900">Payment Method</h2>
                 </div>
 
-                <div className="space-y-3">
-                  {[
-                    { id: 'upi', label: 'UPI', desc: 'Pay via Google Pay, PhonePe, Paytm' },
-                    { id: 'card', label: 'Credit / Debit Card', desc: 'Visa, Mastercard, RuPay' },
-                    { id: 'netbanking', label: 'Net Banking', desc: 'All major banks supported' },
-                  ].map(m => (
-                    <label key={m.id} className={`flex items-center gap-4 p-4 rounded-xl border-2 cursor-pointer transition-colors ${paymentMethod === m.id ? 'border-black bg-zinc-50' : 'border-zinc-100 hover:border-zinc-300'}`}>
-                      <input type="radio" name="payment" value={m.id} checked={paymentMethod === m.id} onChange={() => setPaymentMethod(m.id)} className="text-black" />
-                      <div>
-                        <p className="font-semibold text-sm text-zinc-900">{m.label}</p>
-                        <p className="text-xs text-zinc-400">{m.desc}</p>
-                      </div>
-                    </label>
-                  ))}
-                </div>
+                {configLoading ? (
+                  <div className="h-16 bg-zinc-100 rounded-xl animate-pulse" />
+                ) : online ? (
+                  <div className="p-4 rounded-xl border-2 border-black bg-zinc-50">
+                    <p className="font-semibold text-sm text-zinc-900">Pay online with Razorpay</p>
+                    <p className="text-xs text-zinc-500">UPI, credit/debit cards, net banking and wallets. Your payment is confirmed by our server before the order is marked paid.</p>
+                    {payConfig?.mode === 'test' && (
+                      <p className="mt-2 text-xs font-semibold text-amber-700">TEST MODE: use Razorpay test cards; no real money is charged.</p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 text-sm text-amber-800">
+                    <p className="font-semibold">Online payment isn&apos;t available yet</p>
+                    <p className="text-xs mt-1">You can still place your order. It will be saved with payment <b>pending</b>, and our team will contact you to collect payment before production starts.</p>
+                  </div>
+                )}
 
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-700">
-                  🔒 This is a mock payment for development. No real transaction will occur.
-                </div>
+                {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
 
-                <button onClick={handlePayment} disabled={loading}
+                <button onClick={handlePlaceOrder} disabled={loading || configLoading || !quote || isFetching || !!quote?.errors.length}
                   className="w-full bg-black text-white py-4 rounded-xl font-bold text-sm hover:bg-zinc-800 transition-colors disabled:opacity-50 flex items-center justify-center gap-2">
-                  {loading ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Processing...</> : `Pay ${CURRENCY}${finalTotal}`}
+                  {loading
+                    ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Processing...</>
+                    : quote
+                      ? (online ? `Pay ${CURRENCY}${quote.total}` : `Place order (${CURRENCY}${quote.total}, payment pending)`)
+                      : 'Calculating total...'}
                 </button>
               </div>
             )}
@@ -166,15 +213,14 @@ export default function CheckoutPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-xs font-semibold text-zinc-900 truncate">{item.product?.name || 'Custom T-Shirt'}</p>
                     <p className="text-xs text-zinc-400">{item.colour}</p>
-                    <p className="text-xs font-bold text-zinc-900 mt-0.5">{CURRENCY}{item.total}</p>
+                    <p className="text-xs text-zinc-400">{Object.entries(item.sizes || {}).filter(([, q]) => q > 0).map(([sz, q]) => `${sz}×${q}`).join(', ')}</p>
                   </div>
                 </div>
               ))}
             </div>
-            <div className="border-t border-zinc-100 pt-3 space-y-2 text-sm">
-              <div className="flex justify-between text-zinc-600"><span>Subtotal</span><span>{CURRENCY}{total}</span></div>
-              <div className="flex justify-between text-zinc-600"><span>Courier</span><span>{delivery === 0 ? <span className="text-green-600">Free</span> : `${CURRENCY}${delivery}`}</span></div>
-              <div className="flex justify-between font-bold text-zinc-900 pt-1 border-t border-zinc-100"><span>Total</span><span>{CURRENCY}{finalTotal}</span></div>
+            <div className="border-t border-zinc-100 pt-3">
+              <PriceSummary quote={quote ?? null} loading={isFetching}
+                error={quoteError ? 'Could not calculate the price. Please refresh the page.' : null} />
             </div>
           </div>
         </div>

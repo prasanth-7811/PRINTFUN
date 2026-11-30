@@ -3,7 +3,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from ..extensions import db
 from ..models import Design
 from ..utils.auth import admin_required
-from ..utils.uploads import save_upload
+from ..utils.uploads import save_upload, StorageNotConfigured
 import os
 
 designs_bp = Blueprint('designs', __name__)
@@ -28,6 +28,8 @@ def upload_design():
     try:
         url, width, height = save_upload(file, subfolder='designs')
         return jsonify({'url': url, 'width': width, 'height': height}), 201
+    except StorageNotConfigured as e:
+        return jsonify({'message': str(e), 'storage_unavailable': True}), 503
     except ValueError as e:
         return jsonify({'message': str(e)}), 422
 
@@ -66,9 +68,3 @@ def delete_design(design_id):
     design.is_active = False
     db.session.commit()
     return jsonify({'message': 'Design deactivated'})
-
-
-@designs_bp.route('/uploads/<path:filename>')
-def serve_upload(filename):
-    upload_folder = current_app.config['UPLOAD_FOLDER']
-    return send_from_directory(upload_folder, filename)

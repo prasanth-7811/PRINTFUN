@@ -518,19 +518,9 @@ with app.app_context():
         leg.is_active = False
     db.session.commit()
 
-    # Admin user
-    if not User.query.filter_by(email='printheavenstudio@gmail.com').first():
-        admin = User(name='PRINTHEAVEN Admin', email='printheavenstudio@gmail.com',
-                     password_hash=User.hash_password('PrintHeaven@2026'), role='admin',
-                     email_verified=True)
-        db.session.add(admin)
-
-    # Demo customer (pre-verified so the storefront is usable out of the box)
-    if not User.query.filter_by(email='demo@printheaven.co.in').first():
-        customer = User(name='Rahul Sharma', email='demo@printheaven.co.in',
-                        password_hash=User.hash_password('demo123'), role='customer',
-                        phone='9876543210', email_verified=True)
-        db.session.add(customer)
+    # No accounts are seeded. Create the single administrator with:
+    #   ADMIN_EMAIL=... flask --app run.py create-admin
+    # Customers register themselves on the website.
 
     # Products + variants + inventory
     for entry in CATALOG:
@@ -635,6 +625,4 @@ with app.app_context():
 
     db.session.commit()
     print("Database seeded successfully!")
-    print("  Admin: admin@printheaven.co.in / admin123")
-    print("  Demo:  demo@printheaven.co.in / demo123")
     print("  Coupons: WELCOME10, FLAT100, BULK20, FIRST50")

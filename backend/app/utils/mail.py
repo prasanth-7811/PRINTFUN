@@ -22,6 +22,15 @@ class MailError(Exception):
     pass
 
 
+class MailNotConfigured(MailError):
+    """No email provider is configured (production)."""
+
+
+def email_configured():
+    return bool(os.environ.get('RESEND_API_KEY') or os.environ.get('BREVO_API_KEY')
+                or os.environ.get('SMTP_HOST'))
+
+
 def _frontend_base():
     return (os.environ.get('FRONTEND_URL')
             or current_app.config.get('FRONTEND_URL')
@@ -127,9 +136,17 @@ def send_email(to_addr, subject, html, text=None):
         except Exception as exc:
             raise MailError(f'Email delivery failed: {exc}') from exc
 
-    # Developer fallback: print to stdout, never fail the flow locally.
-    print(f'\n[MAIL:dev] To: {to_addr}\n[MAIL:dev] Subject: {subject}\n'
-          f'[MAIL:dev] {text or html}\n')
+    # Production must never pretend an email was delivered.
+    if current_app.config.get('IS_PRODUCTION'):
+        raise MailNotConfigured('Email service is not configured (set RESEND_API_KEY).')
+
+    # Developer fallback: print to stdout so the flow is testable locally.
+    message = (f'\n[MAIL:dev] To: {to_addr}\n[MAIL:dev] Subject: {subject}\n'
+               f'[MAIL:dev] {text or html}\n')
+    try:
+        print(message)
+    except UnicodeEncodeError:   # e.g. Windows console code page vs the ₹ sign
+        print(message.encode('ascii', 'replace').decode('ascii'))
     return 'dev'
 
 

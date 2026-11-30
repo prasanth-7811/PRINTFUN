@@ -194,12 +194,16 @@ DEV_RETURN_TOKEN=true
 
 ---
 
-## Demo Credentials
+## Administrator Account
 
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | admin@printheaven.co.in | admin123 |
-| Customer | demo@printheaven.co.in | demo123 |
+There is exactly one administrator and no public admin sign-up. Create it on a
+machine with database access (never commit the password):
+
+```bash
+cd backend
+ADMIN_EMAIL=owner@example.com flask --app run.py create-admin   # prompts for the password
+flask --app run.py set-admin-password                           # rotate later
+```
 
 ## Demo Coupons
 

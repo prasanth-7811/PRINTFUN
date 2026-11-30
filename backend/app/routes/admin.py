@@ -272,7 +272,7 @@ def get_reviews():
     reviews = Review.query.order_by(Review.created_at.desc()).all()
     result = []
     for r in reviews:
-        d = r.to_dict()
+        d = r.to_dict(admin=True)
         d['is_approved'] = r.is_approved
         d['product_id'] = r.product_id
         if r.product:
@@ -330,97 +330,50 @@ def get_settings():
     return jsonify(result)
 
 
+# Only settings that the application actually uses can be written.
+MONEY_SETTINGS = ('delivery_base', 'delivery_kids_round_neck', 'print_charge_logo_only',
+                  'print_charge_front_print', 'print_charge_back_print',
+                  'print_charge_front_logo_back', 'print_charge_full_front_back')
+TEXT_SETTINGS = ('store_name', 'store_email', 'store_phone', 'store_address', 'whatsapp_number',
+                 'support_email', 'support_phone', 'instagram_url', 'facebook_url', 'youtube_url')
+
+
 @admin_bp.route('/settings', methods=['PUT'])
 @admin_required
 def update_settings():
-    import json
-    data = request.get_json()
+    data = request.get_json(silent=True) or {}
+    unknown = [k for k in data if k not in MONEY_SETTINGS + TEXT_SETTINGS + ('gst_percent',)]
+    if unknown:
+        return jsonify({'message': f'Unknown setting(s): {", ".join(sorted(unknown))}'}), 400
+    rows = {}
     for key, value in data.items():
-        setting = Setting.query.filter_by(key=key).first()
-        if setting:
-            if isinstance(value, (dict, list)):
-                setting.value = json.dumps(value)
-                setting.type = 'json'
-            elif isinstance(value, bool):
-                setting.value = 'true' if value else 'false'
-                setting.type = 'bool'
-            elif isinstance(value, int):
-                setting.value = str(value)
-                setting.type = 'int'
-            elif isinstance(value, float):
-                setting.value = str(value)
-                setting.type = 'float'
-            else:
-                setting.value = str(value)
-                setting.type = 'string'
+        if key in MONEY_SETTINGS or key == 'gst_percent':
+            try:
+                num = float(value)
+            except (TypeError, ValueError):
+                return jsonify({'message': f'{key} must be a number.'}), 400
+            if num < 0 or num > 100000:
+                return jsonify({'message': f'{key} must be between 0 and 100000.'}), 400
+            if key == 'gst_percent' and num > 28:
+                return jsonify({'message': 'GST percent must be between 0 and 28.'}), 400
+            rows[key] = (('%g' % num), 'float' if key == 'gst_percent' or num % 1 else 'int')
         else:
-            if isinstance(value, (dict, list)):
-                s_type = 'json'
-                s_value = json.dumps(value)
-            elif isinstance(value, bool):
-                s_type = 'bool'
-                s_value = 'true' if value else 'false'
-            elif isinstance(value, int):
-                s_type = 'int'
-                s_value = str(value)
-            elif isinstance(value, float):
-                s_type = 'float'
-                s_value = str(value)
-            else:
-                s_type = 'string'
-                s_value = str(value)
-            db.session.add(Setting(key=key, value=s_value, type=s_type))
+            text = str(value or '').strip()[:500]
+            if key.endswith('_url') and text and not text.startswith('https://'):
+                return jsonify({'message': f'{key} must start with https://'}), 400
+            rows[key] = (text, 'string')
+    for key, (val, typ) in rows.items():
+        setting = Setting.query.filter_by(key=key).first()
+        if setting is None:
+            db.session.add(Setting(key=key, value=val, type=typ))
+        else:
+            setting.value, setting.type = val, typ
     db.session.commit()
     return jsonify({'message': 'Settings saved'})
 
 
-@admin_bp.route('/reset', methods=['POST'])
-def reset_database():
-    """Wipe all user-generated data. Catalog (products/variants/inventory) is preserved."""
-    data = request.get_json(silent=True) or {}
-    if data.get('key') != 'printheaven-setup-2024':
-        return jsonify({'message': 'Invalid setup key'}), 403
-
-    from ..models import (CartItem, WishlistItem, Review, Notification,
-                          AuthToken, Address, OrderItem, OrderStatusHistory,
-                          Order, Enquiry)
-    from sqlalchemy import text
-
-    try:
-        # Use TRUNCATE with CASCADE on Postgres for a clean wipe
-        db.session.execute(text('TRUNCATE TABLE auth_tokens, cart_items, wishlist_items, reviews, notifications, addresses, enquiries, order_items, order_status_history, orders, users RESTART IDENTITY CASCADE'))
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-        # Fallback: manual delete in FK order
-        AuthToken.query.delete(synchronize_session=False)
-        CartItem.query.delete(synchronize_session=False)
-        WishlistItem.query.delete(synchronize_session=False)
-        Review.query.delete(synchronize_session=False)
-        Notification.query.delete(synchronize_session=False)
-        Address.query.delete(synchronize_session=False)
-        Enquiry.query.delete(synchronize_session=False)
-        OrderItem.query.delete(synchronize_session=False)
-        OrderStatusHistory.query.delete(synchronize_session=False)
-        Order.query.delete(synchronize_session=False)
-        User.query.delete(synchronize_session=False)
-        db.session.commit()
-
-    # Recreate admin user
-    admin = User(
-        name='Admin',
-        email='admin@printheaven.co.in',
-        password_hash=User.hash_password('admin123'),
-        role='admin',
-        email_verified=True,
-        token_version=1,
-    )
-    db.session.add(admin)
-    db.session.commit()
-    return jsonify({'message': 'All user data wiped. Catalog preserved. Admin user recreated.'})
-
-
 @admin_bp.route('/schema', methods=['GET'])
+@admin_required
 def get_schema():
     """Returns the database schema — tables, columns, relationships and constraints."""
     return jsonify({
@@ -505,39 +458,20 @@ def get_schema():
     })
 
 
-@admin_bp.route('/setup', methods=['POST'])
-def setup_database():
-    """One-time endpoint to create all tables and seed the admin user.
-    Protected by a setup key to prevent abuse.
-    """
-    from flask import current_app
-    data = request.get_json(silent=True) or {}
-    setup_key = data.get('key') or ''
-    if setup_key != 'printheaven-setup-2024':
-        return jsonify({'message': 'Invalid setup key'}), 403
-
-    db.create_all()
-
-    # Create admin user if not exists
-    if not User.query.filter_by(email='admin@printheaven.co.in').first():
-        admin = User(
-            name='Admin',
-            email='admin@printheaven.co.in',
-            password_hash=User.hash_password('admin123'),
-            role='admin',
-            email_verified=True,
-            token_version=1,
-        )
-        db.session.add(admin)
-        db.session.commit()
-        return jsonify({'message': 'Database setup complete. Admin user created.'})
-
-    return jsonify({'message': 'Database already set up.'})
+# The former public /setup and /reset endpoints were removed: they were guarded
+# only by a key committed to the public repository, and /reset wiped every
+# customer and order. Use the server-side CLI instead (see app/cli.py).
 
 
 @admin_bp.route('/seed', methods=['POST'])
 @admin_required
 def seed_products():
+    from flask import current_app
+    # The seed overwrites product fields and creates placeholder stock and
+    # coupons, so it must never run against the live catalogue.
+    if current_app.config.get('IS_PRODUCTION'):
+        return jsonify({'message': 'Seeding is disabled in production. Manage the '
+                                   'catalogue from the admin products page.'}), 403
     from ..models import Product, ProductVariant, Inventory, Design, Coupon, Setting
     from datetime import datetime, timedelta
 
@@ -1030,3 +964,44 @@ def get_analytics():
         'monthly_sales': monthly_sales,
         'best_sellers': [{'name': b[0], 'count': b[1]} for b in best_sellers],
     })
+
+
+@admin_bp.route('/integrations', methods=['GET'])
+@admin_required
+def integrations_status():
+    """Which external services are configured (never returns secret values)."""
+    import os
+    from flask import current_app
+    from ..services import razorpay
+    from ..utils.mail import email_configured
+    wa = bool(os.environ.get('TWILIO_ACCOUNT_SID') and os.environ.get('TWILIO_WHATSAPP_FROM')) or         bool(os.environ.get('WHATSAPP_TOKEN') and os.environ.get('WHATSAPP_PHONE_NUMBER_ID'))
+    return jsonify({
+        'payments': {**razorpay.public_config(), 'key_id': None},
+        'email': {'enabled': email_configured(),
+                  'provider': 'resend' if os.environ.get('RESEND_API_KEY') else
+                              'brevo' if os.environ.get('BREVO_API_KEY') else
+                              'smtp' if os.environ.get('SMTP_HOST') else None,
+                  'from': current_app.config.get('MAIL_FROM'),
+                  'admin_notify_email': os.environ.get('ADMIN_NOTIFY_EMAIL') or current_app.config.get('SUPPORT_EMAIL')},
+        'storage': {'enabled': bool(current_app.config.get('USE_S3')),
+                    'bucket': current_app.config.get('AWS_S3_BUCKET') or None},
+        'whatsapp': {'enabled': wa, 'alert_phone': current_app.config.get('ORDER_ALERT_PHONE')},
+        'environment': 'production' if current_app.config.get('IS_PRODUCTION') else 'development',
+    })
+
+
+@admin_bp.route('/payments', methods=['GET'])
+@admin_required
+def list_payments():
+    from ..models import Payment
+    page = request.args.get('page', 1, type=int)
+    q = Payment.query
+    if request.args.get('status'):
+        q = q.filter_by(status=request.args['status'])
+    p = q.order_by(Payment.created_at.desc()).paginate(page=page, per_page=30, error_out=False)
+    items = []
+    for pay in p.items:
+        d = pay.to_dict()
+        d['order_number'] = pay.order.order_number if pay.order else None
+        items.append(d)
+    return jsonify({'items': items, 'total': p.total, 'page': page, 'pages': p.pages})

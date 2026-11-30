@@ -26,9 +26,8 @@ export const cartService = {
     front_dimensions?: { width: number; height: number }
     back_dimensions?: { width: number; height: number }
     print_option_id?: string
-    front_print_cost?: number
-    back_print_cost?: number
-    delivery_cost?: number
+    front_preview?: string
+    back_preview?: string
   }) {
     const res = await api.post('/cart', data)
     return res.data as CartItem

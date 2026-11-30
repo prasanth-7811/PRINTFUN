@@ -1,39 +1,52 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { CartProvider } from './contexts/CartContext'
 import MainLayout from './layouts/MainLayout'
-import AdminLayout from './layouts/AdminLayout'
 import ScrollToTop from './components/layout/ScrollToTop'
-
 import HomePage from './pages/HomePage'
 import ShopPage from './pages/ShopPage'
 import ProductPage from './pages/ProductPage'
-import DesignLibraryPage from './pages/DesignLibraryPage'
-import DesignStudioPage from './pages/DesignStudioPage'
 import CartPage from './pages/CartPage'
-import CheckoutPage from './pages/CheckoutPage'
-import OrderSuccessPage from './pages/OrderSuccessPage'
-import OrdersPage from './pages/OrdersPage'
-import OrderDetailPage from './pages/OrderDetailPage'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
-import VerifyEmailPage from './pages/VerifyEmailPage'
-import ForgotPasswordPage from './pages/ForgotPasswordPage'
-import ResetPasswordPage from './pages/ResetPasswordPage'
-import AccountPage from './pages/AccountPage'
-import AboutPage from './pages/AboutPage'
-import ContactPage from './pages/ContactPage'
 
-import AdminLoginPage from './pages/admin/AdminLoginPage'
-import AdminDashboard from './pages/admin/AdminDashboard'
-import AdminOrdersPage from './pages/admin/AdminOrdersPage'
-import AdminProductsPage from './pages/admin/AdminProductsPage'
-import AdminCustomersPage from './pages/admin/AdminCustomersPage'
-import AdminInventoryPage from './pages/admin/AdminInventoryPage'
-import AdminSettingsPage from './pages/admin/AdminSettingsPage'
-import AdminReviewsPage from './pages/admin/AdminReviewsPage'
-import AdminOrderDetailPage from './pages/admin/AdminOrderDetailPage'
+// Route-level code splitting: visitors only download the pages they open.
+const AdminLayout = lazy(() => import('./layouts/AdminLayout'))
+const DesignLibraryPage = lazy(() => import('./pages/DesignLibraryPage'))
+const DesignStudioPage = lazy(() => import('./pages/DesignStudioPage'))
+const CheckoutPage = lazy(() => import('./pages/CheckoutPage'))
+const OrderSuccessPage = lazy(() => import('./pages/OrderSuccessPage'))
+const OrdersPage = lazy(() => import('./pages/OrdersPage'))
+const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage'))
+const VerifyEmailPage = lazy(() => import('./pages/VerifyEmailPage'))
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'))
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'))
+const AccountPage = lazy(() => import('./pages/AccountPage'))
+const AboutPage = lazy(() => import('./pages/AboutPage'))
+const ContactPage = lazy(() => import('./pages/ContactPage'))
+const AdminLoginPage = lazy(() => import('./pages/admin/AdminLoginPage'))
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'))
+const AdminOrdersPage = lazy(() => import('./pages/admin/AdminOrdersPage'))
+const AdminProductsPage = lazy(() => import('./pages/admin/AdminProductsPage'))
+const AdminCustomersPage = lazy(() => import('./pages/admin/AdminCustomersPage'))
+const AdminInventoryPage = lazy(() => import('./pages/admin/AdminInventoryPage'))
+const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage'))
+const AdminReviewsPage = lazy(() => import('./pages/admin/AdminReviewsPage'))
+const AdminOrderDetailPage = lazy(() => import('./pages/admin/AdminOrderDetailPage'))
+const AdminCouponsPage = lazy(() => import('./pages/admin/AdminCouponsPage'))
+const AdminPaymentsPage = lazy(() => import('./pages/admin/AdminPaymentsPage'))
+
+
+
+function PageLoader() {
+  return (
+    <div className="min-h-[60vh] flex items-center justify-center" role="status" aria-label="Loading">
+      <div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin" />
+    </div>
+  )
+}
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 30000 } } })
 
@@ -58,6 +71,7 @@ export default function App() {
         <CartProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -94,11 +108,13 @@ export default function App() {
                 <Route path="inventory" element={<AdminInventoryPage />} />
                 <Route path="settings" element={<AdminSettingsPage />} />
                 <Route path="designs" element={<AdminProductsPage />} />
-                <Route path="coupons" element={<AdminSettingsPage />} />
+                <Route path="coupons" element={<AdminCouponsPage />} />
+                <Route path="payments" element={<AdminPaymentsPage />} />
                 <Route path="reviews" element={<AdminReviewsPage />} />
                 <Route path="shipping" element={<AdminOrdersPage />} />
               </Route>
             </Routes>
+        </Suspense>
           </BrowserRouter>
         </CartProvider>
       </AuthProvider>

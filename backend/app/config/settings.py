@@ -175,6 +175,20 @@ class Config:
     JWT_COOKIE_SECURE = True
     JWT_COOKIE_SAMESITE = 'Lax'
 
+    # --- Payments (Razorpay) ------------------------------------------------
+    # Online payment is enabled only when both keys are set. The key prefix
+    # (rzp_test_ / rzp_live_) decides whether the store runs in test or live mode.
+    RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '')
+    RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '')
+    RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
+
+    # Set on the subclasses; production turns every developer shortcut off.
+    IS_PRODUCTION = False
+
+    # Values that must never reach production.
+    INSECURE_DEFAULT_SECRETS = ('dev-secret-change-in-production',
+                                'jwt-secret-change-in-production')
+
 class DevelopmentConfig(Config):
     DEBUG = True
     # Local dev only: expose the email link in the API response so the flow can
@@ -183,9 +197,25 @@ class DevelopmentConfig(Config):
 
 class ProductionConfig(Config):
     DEBUG = False
+    IS_PRODUCTION = True
+    # Never return OTPs or verification/reset links in API responses in
+    # production, whatever the environment says.
+    DEV_RETURN_TOKEN = False
+
+class TestingConfig(Config):
+    TESTING = True
+    SQLALCHEMY_DATABASE_URI = 'sqlite://'
+    SQLALCHEMY_ENGINE_OPTIONS = {}
+    POOL_RESET_EVENTS = {}
+    RATELIMIT_ENABLED = False
+    DEV_RETURN_TOKEN = False
+    SECRET_KEY = 'test-secret'
+    JWT_SECRET_KEY = 'test-jwt-secret-with-enough-length-0123456789'
+
 
 config = {
     'development': DevelopmentConfig,
     'production': ProductionConfig,
+    'testing': TestingConfig,
     'default': DevelopmentConfig,
 }

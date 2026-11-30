@@ -6,7 +6,8 @@ import { Modal } from '../../components/ui/index'
 import { userService } from '../../services/users'
 import type { CreateUserPayload, UpdateUserPayload } from '../../services/users'
 
-const ROLES = ['customer', 'admin', 'manager', 'production', 'shipping']
+// Single-admin store: the panel manages customers only.
+const ROLES = ['customer']
 
 type UserRow = {
   id: number; name: string; email: string; phone?: string
@@ -143,7 +144,6 @@ export default function AdminCustomersPage() {
                   <td className="px-5 py-4">
                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                       u.role === 'admin' ? 'bg-purple-100 text-purple-700' :
-                      u.role === 'manager' ? 'bg-blue-100 text-blue-700' :
                       'bg-zinc-100 text-zinc-600'
                     }`}>{u.role}</span>
                   </td>

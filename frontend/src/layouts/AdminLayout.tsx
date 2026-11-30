@@ -2,7 +2,7 @@ import { Outlet, Link, useLocation, Navigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import {
   LayoutDashboard, ShoppingBag, Package, Users, Image, Tag, Settings,
-  BarChart2, Truck, Star, Menu, X, LogOut, ChevronRight
+  BarChart2, Truck, Star, Menu, X, LogOut, ChevronRight, CreditCard
 } from 'lucide-react'
 import { useState } from 'react'
 import { BRAND } from '../config/brand'
@@ -14,6 +14,7 @@ const navItems = [
   { label: 'Inventory', to: '/admin/inventory', icon: BarChart2 },
   { label: 'Design Library', to: '/admin/designs', icon: Image },
   { label: 'Customers', to: '/admin/customers', icon: Users },
+  { label: 'Payments', to: '/admin/payments', icon: CreditCard },
   { label: 'Coupons', to: '/admin/coupons', icon: Tag },
   { label: 'Shipping', to: '/admin/shipping', icon: Truck },
   { label: 'Reviews', to: '/admin/reviews', icon: Star },

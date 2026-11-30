@@ -1,141 +1,159 @@
-import re
-import random
-import string
-from flask import Blueprint, request, jsonify
+import secrets
+from datetime import datetime
+from flask import Blueprint, request, jsonify, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from ..extensions import db
-from ..models import Order, OrderItem, OrderStatusHistory, CartItem, Notification
-from ..utils.auth import admin_required
-from ..utils.whatsapp import (send_new_order_alert, send_order_confirmation,
-                              send_status_update_alert)
+from sqlalchemy.exc import IntegrityError
+from ..extensions import db, limiter
+from ..models import Order, OrderItem, OrderStatusHistory, CartItem, Notification, Coupon, User
+from ..utils.auth import admin_required, get_current_user
+from ..services.pricing import quote_cart
+from ..services import razorpay
+from ..services.notify import notify_order_placed, notify_status_change, notify_design_request
+from ..services import inventory
+from ..models import DesignChangeRequest
+from ..utils.images import clean_image_ref, ImageRefError
 
 orders_bp = Blueprint('orders', __name__)
 
-VALID_PAYMENT_METHODS = ('upi', 'card', 'netbanking', 'cod', 'wallet')
-VALID_STATUSES = ('placed', 'confirmed', 'design_review', 'design_approved',
+# Admin workflow statuses, in order. Legacy values stay valid so existing
+# orders keep working.
+VALID_STATUSES = ('placed', 'confirmed', 'design_review', 'design_approved', 'design_rejected',
                   'printing', 'quality_check', 'packed', 'shipped',
                   'out_for_delivery', 'delivered', 'cancelled')
+CUSTOMER_CANCELLABLE = ('placed', 'confirmed', 'design_review', 'design_rejected')
+ADDRESS_FIELDS = ('full_name', 'phone', 'email', 'line1', 'line2', 'area', 'city', 'state',
+                  'pincode', 'gst', 'company', 'instructions')
+ADDRESS_REQUIRED = ('full_name', 'phone', 'line1', 'city', 'state', 'pincode')
 
 
 def generate_order_number():
-    suffix = ''.join(random.choices(string.digits, k=6))
-    return f"PH-2024-{suffix}"
+    """PH-YYYYMMDD-XXXXXX with a cryptographically random suffix."""
+    return f"PH-{datetime.utcnow():%Y%m%d}-{secrets.token_hex(3).upper()}"
+
+
+def _clean_address(address):
+    if not isinstance(address, dict):
+        return None, 'Delivery address is required.'
+    clean = {k: str(address.get(k) or '').strip()[:300] for k in ADDRESS_FIELDS}
+    missing = [f for f in ADDRESS_REQUIRED if not clean[f]]
+    if missing:
+        return None, f'Address missing: {", ".join(missing)}.'
+    digits = ''.join(c for c in clean['phone'] if c.isdigit())
+    if len(digits) < 10:
+        return None, 'Enter a valid 10-digit mobile number.'
+    if not (clean['pincode'].isdigit() and len(clean['pincode']) == 6):
+        return None, 'Enter a valid 6-digit pincode.'
+    return clean, None
 
 
 @orders_bp.route('', methods=['POST'])
 @jwt_required()
+@limiter.limit('10 per minute')
 def create_order():
-    user_id = get_jwt_identity()
+    user = get_current_user()
+    if user is None:
+        return jsonify({'message': 'Please sign in again.'}), 401
+    if not user.email_verified:
+        return jsonify({'message': 'Please verify your email address before placing an order.',
+                        'verification_required': True}), 403
     data = request.get_json(silent=True) or {}
 
-    cart_items = CartItem.query.filter_by(user_id=user_id).all()
-    if not cart_items:
+    address, error = _clean_address(data.get('address'))
+    if error:
+        return jsonify({'message': error}), 400
+
+    # Lock the customer's cart rows so a double-click cannot create two
+    # orders from the same cart (no-op on SQLite).
+    if not CartItem.query.filter_by(user_id=user.id).with_for_update().all():
         return jsonify({'message': 'Your cart is empty.'}), 400
 
-    address = data.get('address')
-    if not address or not isinstance(address, dict):
-        return jsonify({'message': 'Delivery address is required.'}), 400
-    addr_required = ['full_name', 'phone', 'line1', 'city', 'state', 'pincode']
-    missing = [f for f in addr_required if not address.get(f)]
-    if missing:
-        return jsonify({'message': f'Address missing: {", ".join(missing)}.'}), 400
+    # Every amount is recomputed from the database; any totals or discount the
+    # browser sends are ignored.
+    quote = quote_cart(user.id, data.get('coupon_code'))
+    if quote['errors']:
+        return jsonify({'message': 'Some items in your cart are no longer available.',
+                        'errors': quote['errors']}), 409
+    if data.get('coupon_code') and quote['coupon_error']:
+        return jsonify({'message': quote['coupon_error']}), 400
+    if not quote['lines']:
+        return jsonify({'message': 'Your cart is empty.'}), 400
 
-    payment_method = data.get('payment_method', 'upi')
-    if payment_method not in VALID_PAYMENT_METHODS:
-        return jsonify({'message': f'Invalid payment method. Choose from: {', '.join(VALID_PAYMENT_METHODS)}.'}), 400
+    try:
+        inventory.reserve(quote['lines'])
+    except inventory.OutOfStock as exc:
+        db.session.rollback()
+        return jsonify({'message': str(exc), 'out_of_stock': True}), 409
 
-    subtotal = sum(float(i.base_price + i.front_print_cost + i.back_print_cost) *
-                   max(sum(v for v in (i.sizes or {}).values() if v > 0), 1) for i in cart_items)
-    delivery = sum(float(i.delivery_cost or 0) for i in cart_items)
-    discount = float(data.get('discount', 0))
-    total = max(0, subtotal + delivery - discount)
-
-    order_number = generate_order_number()
+    online = razorpay.is_configured()
     order = Order(
-        order_number=order_number,
-        user_id=user_id,
+        user_id=user.id,
         status='placed',
-        subtotal=subtotal,
-        delivery=delivery,
-        discount=discount,
-        total=total,
-        payment_status='paid',
-        payment_method=payment_method,
-        address_snapshot=address,
-        special_instructions=(data.get('special_instructions') or '')[:500] or None,
+        subtotal=quote['subtotal'],
+        delivery=quote['courier'],
+        discount=quote['discount'],
+        total=quote['total'],
+        # Never 'paid' here: only a verified gateway confirmation marks an order paid.
+        payment_status='pending',
+        payment_method='razorpay' if online else 'manual',
+        coupon_code=quote['coupon'].code if quote['coupon'] else None,
+        address_snapshot={**address, 'gst_percent': float(quote['gst_percent']),
+                          'gst_amount': float(quote['gst'])},
+        special_instructions=(data.get('special_instructions') or address.get('instructions') or '')[:500] or None,
     )
+    for _ in range(5):
+        order.order_number = generate_order_number()
+        if not Order.query.filter_by(order_number=order.order_number).first():
+            break
     db.session.add(order)
     db.session.flush()
 
-    # Collected for the store-owner WhatsApp alert (built before the cart rows
-    # are deleted below, so the item data is still attached).
-    item_lines = []
-    total_qty = 0
-    for ci in cart_items:
-        total_qty += sum(v for v in (ci.sizes or {}).values() if v > 0)
-        product_name = ci.product.name if ci.product else 'Custom Tee'
-        sizes_str = ', '.join(f'{k}×{v}' for k, v in (ci.sizes or {}).items() if v > 0)
-        colour = f' ({ci.colour})' if ci.colour else ''
-        item_lines.append(f'{product_name}{colour} — {sizes_str}' if sizes_str
-                          else f'{product_name}{colour}')
-        item = OrderItem(
+    for line in quote['lines']:
+        ci = line['cart_item']
+        db.session.add(OrderItem(
             order_id=order.id,
-            product_id=ci.product_id,
-            product_snapshot=ci.product.to_dict() if ci.product else None,
+            product_id=line['product'].id,
+            product_snapshot={**line['product'].to_dict(),
+                              'variant': line['variant'].to_dict() if line['variant'] else None},
             colour=ci.colour,
             colour_hex=ci.colour_hex,
-            sizes=ci.sizes,
+            sizes=line['sizes'],
             front_design=ci.front_design,
             back_design=ci.back_design,
             front_dimensions=ci.front_dimensions,
             back_dimensions=ci.back_dimensions,
-            base_price=ci.base_price,
-            front_print_cost=ci.front_print_cost,
-            back_print_cost=ci.back_print_cost,
-            print_option_id=getattr(ci, 'print_option_id', 'none') or 'none',
-            total=ci.total,
-        )
-        db.session.add(item)
+            base_price=line['unit_price'],
+            front_print_cost=line['front_print_cost'],
+            back_print_cost=line['back_print_cost'],
+            print_option_id=ci.print_option_id or 'none',
+            total=line['goods_total'],
+            variant_id=line['variant'].id if line['variant'] is not None else None,
+            front_preview=ci.front_preview,
+            back_preview=ci.back_preview,
+        ))
 
-    history = OrderStatusHistory(order_id=order.id, status='placed', created_by=user_id)
-    db.session.add(history)
+    if quote['coupon'] is not None:
+        Coupon.query.filter_by(id=quote['coupon'].id).update(
+            {Coupon.used_count: Coupon.used_count + 1})
 
-    CartItem.query.filter_by(user_id=user_id).delete()
+    db.session.add(OrderStatusHistory(order_id=order.id, status='placed', created_by=user.id))
+    CartItem.query.filter_by(user_id=user.id).delete()
+    db.session.add(Notification(
+        user_id=user.id, type='order', title='Order placed',
+        message=(f'Your order #{order.order_number} has been placed. '
+                 + ('Complete the payment to confirm it.' if online
+                    else 'Our team will contact you to arrange payment.')),
+    ))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        current_app.logger.exception('Order creation failed')
+        return jsonify({'message': 'Could not place the order. Please try again.'}), 409
 
-    notif = Notification(
-        user_id=user_id,
-        title='Order Placed Successfully!',
-        message=f'Your order #{order.order_number} has been placed. We will review your design shortly.',
-        type='order',
-    )
-    db.session.add(notif)
-    db.session.commit()
-
-    # Notify the store owner on WhatsApp (best-effort; never fails the order).
-    addr = data.get('address') if isinstance(data.get('address'), dict) else {}
-    customer_name = addr.get('full_name') or addr.get('name')
-    send_new_order_alert(
-        order_number,
-        total,
-        customer_name=customer_name,
-        customer_phone=addr.get('phone'),
-        item_count=total_qty,
-        item_lines=item_lines,
-        address=addr,
-        payment_method=order.payment_method,
-        notes=data.get('special_instructions'),
-    )
-    # Send the customer a WhatsApp order confirmation (best-effort).
-    send_order_confirmation(
-        addr.get('phone'),
-        order_number,
-        total,
-        customer_name=customer_name,
-        item_count=total_qty,
-        item_lines=item_lines,
-    )
-
-    return jsonify(order.to_dict()), 201
+    notify_order_placed(order)
+    result = order.to_dict()
+    result['payment_required'] = online
+    return jsonify(result), 201
 
 
 @orders_bp.route('', methods=['GET'])
@@ -159,12 +177,16 @@ def get_order(order_id):
 def cancel_order(order_id):
     user_id = get_jwt_identity()
     order = Order.query.filter_by(id=order_id, user_id=user_id).first_or_404()
-    if order.status not in ('placed', 'confirmed', 'design_review'):
+    if order.status not in CUSTOMER_CANCELLABLE:
         return jsonify({'message': 'Order cannot be cancelled at this stage'}), 400
-    data = request.get_json()
+    if order.payment_status == 'paid':
+        return jsonify({'message': 'This order is already paid. Please contact us to cancel it.'}), 400
+    data = request.get_json(silent=True) or {}
     order.status = 'cancelled'
+    inventory.release(order)
     db.session.add(OrderStatusHistory(order_id=order.id, status='cancelled',
-                                       note=data.get('reason'), created_by=user_id))
+                                      note=(data.get('reason') or '')[:500] or None,
+                                      created_by=user_id))
     db.session.commit()
     return jsonify(order.to_dict())
 
@@ -187,9 +209,12 @@ def request_refund(order_id):
 def admin_get_orders():
     page = request.args.get('page', 1, type=int)
     status = request.args.get('status')
+    payment_status = request.args.get('payment_status')
     q = Order.query
     if status:
         q = q.filter_by(status=status)
+    if payment_status:
+        q = q.filter_by(payment_status=payment_status)
     pagination = q.order_by(Order.created_at.desc()).paginate(page=page, per_page=20, error_out=False)
     return jsonify({
         'items': [o.to_dict() for o in pagination.items],
@@ -201,7 +226,11 @@ def admin_get_orders():
 @admin_required
 def admin_get_order(order_id):
     order = Order.query.get_or_404(order_id)
-    return jsonify(order.to_dict())
+    result = order.to_dict()
+    result['admin_notes'] = order.admin_notes
+    result['customer'] = order.user.to_dict() if order.user else None
+    result['payments'] = [p.to_dict() for p in order.payments]
+    return jsonify(result)
 
 
 @orders_bp.route('/admin/<int:order_id>', methods=['DELETE'])
@@ -210,6 +239,8 @@ def admin_delete_order(order_id):
     order = Order.query.get_or_404(order_id)
     if order.status != 'cancelled':
         return jsonify({'message': 'Only cancelled orders can be deleted.'}), 400
+    if order.payments.count():
+        return jsonify({'message': 'Orders with payment records cannot be deleted.'}), 400
     db.session.delete(order)
     db.session.commit()
     return jsonify({'message': 'Order deleted.'})
@@ -218,7 +249,6 @@ def admin_delete_order(order_id):
 @orders_bp.route('/admin/<int:order_id>/status', methods=['PUT'])
 @admin_required
 def update_order_status(order_id):
-    from ..utils.auth import get_current_user
     admin = get_current_user()
     order = Order.query.get_or_404(order_id)
     data = request.get_json(silent=True) or {}
@@ -226,24 +256,129 @@ def update_order_status(order_id):
     if not new_status:
         return jsonify({'message': 'Status is required.'}), 400
     if new_status not in VALID_STATUSES:
-        return jsonify({'message': f'Invalid status. Valid values: {', '.join(VALID_STATUSES)}.'}), 400
+        return jsonify({'message': f'Invalid status. Valid values: {", ".join(VALID_STATUSES)}.'}), 400
+    if order.status == 'cancelled' and new_status != 'cancelled':
+        return jsonify({'message': 'A cancelled order cannot be reopened. Ask the customer to order again.'}), 400
 
+    if new_status == 'cancelled' and order.status != 'cancelled':
+        inventory.release(order)
     order.status = new_status
-    if data.get('tracking_id'):
-        order.tracking_id = data['tracking_id']
-    if data.get('courier'):
-        order.courier = data['courier']
-    if data.get('estimated_delivery'):
-        order.estimated_delivery = data['estimated_delivery']
+    for field in ('tracking_id', 'courier', 'estimated_delivery'):
+        if data.get(field):
+            setattr(order, field, str(data[field]).strip()[:100])
+    if 'admin_notes' in data:
+        order.admin_notes = (data.get('admin_notes') or '')[:2000] or None
+    note = (data.get('note') or '')[:1000] or None
 
     db.session.add(OrderStatusHistory(order_id=order.id, status=new_status,
-                                       note=data.get('note'), created_by=admin.id))
+                                      note=note, created_by=admin.id))
+    db.session.add(Notification(user_id=order.user_id, type='order',
+                                title=f'Order #{order.order_number} updated',
+                                message=f'Status: {new_status.replace("_", " ").title()}'
+                                        + (f' — {note}' if note else '')))
     db.session.commit()
+    notify_status_change(order, new_status, note)
+    return jsonify(order.to_dict())
 
-    # Notify the store owner on WhatsApp (best-effort; never fails the update).
-    send_status_update_alert(
-        order.order_number, new_status,
-        note=data.get('note'),
-        tracking_id=order.tracking_id, courier=order.courier,
-    )
+
+@orders_bp.route('/admin/<int:order_id>/payment', methods=['PUT'])
+@admin_required
+def admin_record_offline_payment(order_id):
+    """Record a payment the admin collected outside the gateway (bank
+    transfer, UPI to the shop). Requires a reference and is logged."""
+    admin = get_current_user()
+    order = Order.query.get_or_404(order_id)
+    data = request.get_json(silent=True) or {}
+    status = data.get('payment_status')
+    reference = (data.get('reference') or '').strip()
+    if status not in ('paid', 'pending', 'refunded', 'failed'):
+        return jsonify({'message': 'payment_status must be paid, pending, refunded or failed.'}), 400
+    if status == 'paid' and not reference:
+        return jsonify({'message': 'Enter the transaction reference for an offline payment.'}), 400
+    order.payment_status = status
+    if reference:
+        order.payment_id = reference[:100]
+    db.session.add(OrderStatusHistory(order_id=order.id, status=order.status, created_by=admin.id,
+                                      note=f'Payment marked {status} by admin'
+                                           + (f' (ref {reference[:100]})' if reference else '')))
+    db.session.commit()
+    return jsonify(order.to_dict())
+
+
+# --------------------------------------------------------- design changes --
+DESIGN_EDITABLE = ('placed', 'confirmed', 'design_review', 'design_rejected')
+
+
+@orders_bp.route('/<int:order_id>/design-requests', methods=['POST'])
+@jwt_required()
+@limiter.limit('10 per hour')
+def create_design_request(order_id):
+    """Customer asks for a change to the artwork before production starts."""
+    user_id = get_jwt_identity()
+    order = Order.query.filter_by(id=order_id, user_id=user_id).first_or_404()
+    if order.status not in DESIGN_EDITABLE:
+        return jsonify({'message': 'Design changes are only possible before production starts.'}), 400
+    data = request.get_json(silent=True) or {}
+    message = (data.get('message') or '').strip()
+    if len(message) < 5:
+        return jsonify({'message': 'Describe the change you need (at least 5 characters).'}), 400
+    item_id = data.get('order_item_id')
+    if item_id is not None and not any(i.id == item_id for i in order.items):
+        return jsonify({'message': 'That item is not part of this order.'}), 400
+    side = data.get('side')
+    if side not in (None, 'front', 'back'):
+        return jsonify({'message': 'side must be front or back.'}), 400
+    try:
+        artwork = clean_image_ref(data.get('new_artwork'))
+    except ImageRefError as exc:
+        return jsonify({'message': str(exc)}), 400
+    if artwork and (item_id is None or side is None):
+        return jsonify({'message': 'Choose the item and side for the new artwork.'}), 400
+    if DesignChangeRequest.query.filter_by(order_id=order.id, status='open').count() >= 3:
+        return jsonify({'message': 'You already have open change requests on this order.'}), 429
+
+    req = DesignChangeRequest(order_id=order.id, order_item_id=item_id, user_id=user_id,
+                              message=message[:2000], side=side, new_artwork=artwork)
+    db.session.add(req)
+    if order.status != 'design_review':
+        order.status = 'design_review'
+    db.session.add(OrderStatusHistory(order_id=order.id, status=order.status, created_by=user_id,
+                                      note='Customer requested a design change.'))
+    db.session.commit()
+    notify_design_request(order, req)
+    return jsonify(order.to_dict()), 201
+
+
+@orders_bp.route('/admin/design-requests/<int:request_id>', methods=['PUT'])
+@admin_required
+def resolve_design_request(request_id):
+    """Apply or decline a customer's design change request."""
+    admin = get_current_user()
+    req = DesignChangeRequest.query.get_or_404(request_id)
+    data = request.get_json(silent=True) or {}
+    status = data.get('status')
+    if status not in ('applied', 'declined'):
+        return jsonify({'message': 'status must be applied or declined.'}), 400
+    if req.status != 'open':
+        return jsonify({'message': 'This request was already resolved.'}), 409
+    order = req.order
+    if status == 'applied' and req.new_artwork and req.order_item_id and req.side:
+        item = OrderItem.query.get(req.order_item_id)
+        import json as _json
+        layer = {'id': f'change-{req.id}', 'type': 'image', 'src': req.new_artwork,
+                 'note': 'Replacement artwork from customer request'}
+        if req.side == 'front':
+            item.front_design = _json.dumps([layer])
+        else:
+            item.back_design = _json.dumps([layer])
+    req.status = status
+    req.admin_response = (data.get('response') or '')[:2000] or None
+    db.session.add(OrderStatusHistory(order_id=order.id, status=order.status, created_by=admin.id,
+                                      note=f'Design change request {status}.'
+                                           + (f' {req.admin_response}' if req.admin_response else '')))
+    db.session.add(Notification(user_id=order.user_id, type='order',
+                                title=f'Design change {status}',
+                                message=f'Order #{order.order_number}: your design change request was {status}.'
+                                        + (f' {req.admin_response}' if req.admin_response else '')))
+    db.session.commit()
     return jsonify(order.to_dict())

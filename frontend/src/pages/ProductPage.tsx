@@ -8,12 +8,7 @@ import { productService } from '../services/products'
 import { useCart } from '../contexts/CartContext'
 import { useAuth } from '../contexts/AuthContext'
 import type { Product, ProductVariant, Audience } from '../types'
-
-const MOCK_REVIEWS = [
-  { name: 'Arjun Mehta', rating: 5, text: 'Perfect fit and the print quality is outstanding. Ordered 3 pieces for my team.', date: '2 weeks ago', verified: true },
-  { name: 'Sneha Patel', rating: 5, text: 'The fabric is so soft and the oversized fit is exactly what I wanted. Will order more!', date: '1 month ago', verified: true },
-  { name: 'Karan Singh', rating: 4, text: 'Great quality tee. The design studio made it super easy to customize. Delivery was on time.', date: '1 month ago', verified: true },
-]
+import ReviewsList from '../components/reviews/ReviewsList'
 
 export default function ProductPage() {
   const { id } = useParams()
@@ -254,13 +249,20 @@ export default function ProductPage() {
                   <div className="space-y-2">
                     {variantSizes.map(size => {
                       const qty = sizeQty[size] || 0
+                      const tracked = variant?.stock?.[selectedColour]?.[size]
+                      const soldOut = tracked !== undefined && tracked <= 0
+                      const atLimit = tracked !== undefined && qty >= tracked
                       return (
                         <div key={size} className={`flex items-center justify-between p-3 rounded-xl border transition-colors ${qty > 0 ? 'border-black bg-zinc-50' : 'border-zinc-100'}`}>
-                          <span className="w-10 text-sm font-semibold text-zinc-900">{size}</span>
+                          <span className="text-sm font-semibold text-zinc-900">
+                            {size}
+                            {soldOut && <span className="ml-2 text-xs font-medium text-red-500">Out of stock</span>}
+                            {!soldOut && tracked !== undefined && tracked <= 10 && <span className="ml-2 text-xs font-medium text-amber-600">Only {tracked} left</span>}
+                          </span>
                           <div className="flex items-center gap-2">
                             <button onClick={() => updateQty(size, -1)} disabled={qty === 0} className="w-7 h-7 rounded-lg border border-zinc-200 flex items-center justify-center text-sm font-bold hover:bg-zinc-100 disabled:opacity-30">−</button>
                             <span className="w-6 text-center text-sm font-semibold">{qty}</span>
-                            <button onClick={() => updateQty(size, 1)} className="w-7 h-7 rounded-lg border border-zinc-200 flex items-center justify-center text-sm font-bold hover:bg-zinc-100">+</button>
+                            <button onClick={() => updateQty(size, 1)} disabled={soldOut || atLimit} aria-label={`Add one ${size}`} className="w-7 h-7 rounded-lg border border-zinc-200 flex items-center justify-center text-sm font-bold hover:bg-zinc-100 disabled:opacity-30">+</button>
                           </div>
                         </div>
                       )
@@ -278,6 +280,12 @@ export default function ProductPage() {
                 className="flex-1 bg-black text-white py-3.5 rounded-xl font-semibold text-sm text-center hover:bg-zinc-800 transition-colors"
               >
                 Customize This {product.type === 'Hoodies' ? 'Hoodie' : 'T-Shirt'}
+              </Link>
+              <Link
+                to={`${customizeLink}&view3d=1`}
+                className="flex-1 border-2 border-zinc-900 text-zinc-900 py-3.5 rounded-xl font-semibold text-sm text-center hover:bg-zinc-100 transition-colors"
+              >
+                Customize in 3D
               </Link>
               <button
                 onClick={handleAddToCart}
@@ -300,24 +308,7 @@ export default function ProductPage() {
         {/* Reviews */}
         <div className="mt-16 border-t border-zinc-100 pt-12">
           <h2 className="text-2xl font-black text-zinc-900 mb-8">Customer Reviews</h2>
-          <div className="grid md:grid-cols-3 gap-6">
-            {MOCK_REVIEWS.map(r => (
-              <div key={r.name} className="bg-zinc-50 rounded-2xl p-5">
-                <div className="flex items-center gap-1 mb-3">
-                  {[1,2,3,4,5].map(s => <Star key={s} size={14} fill={s <= r.rating ? '#f59e0b' : 'none'} stroke="#f59e0b" />)}
-                </div>
-                <p className="text-sm text-zinc-700 leading-relaxed mb-4">"{r.text}"</p>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-full bg-zinc-200 flex items-center justify-center text-xs font-bold">{r.name[0]}</div>
-                    <span className="text-sm font-semibold text-zinc-900">{r.name}</span>
-                  </div>
-                  <span className="text-xs text-zinc-400">{r.date}</span>
-                </div>
-                {r.verified && <p className="text-xs text-green-600 font-medium mt-2">✓ Verified Purchase</p>}
-              </div>
-            ))}
-          </div>
+          <ReviewsList productId={product.id} emptyText="No reviews yet for this product." />
         </div>
       </div>
     </div>

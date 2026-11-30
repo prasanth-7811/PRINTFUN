@@ -68,8 +68,10 @@ export default function TshirtCanvas({
     if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
       canvas.width = cssW * dpr
       canvas.height = cssH * dpr
-      canvas.style.width = `${cssW}px`
-      canvas.style.height = `${cssH}px`
+      // Fluid on small screens; getPos() maps pointer coords back to 400×480.
+      canvas.style.width = '100%'
+      canvas.style.height = 'auto'
+      canvas.style.aspectRatio = `${cssW} / ${cssH}`
       ctx.scale(dpr, dpr)
     }
 
@@ -325,10 +327,11 @@ export default function TshirtCanvas({
       ref={canvasRef}
       className="w-full max-w-sm mx-auto touch-none select-none block"
       style={{ cursor }}
-      onMouseDown={onMouseDown}
-      onMouseMove={(e) => { onMouseMove(e); setCursor(cursorFor(getPos(e))) }}
-      onMouseUp={onMouseUp}
-      onMouseLeave={onMouseUp}
+      // Pointer events cover mouse, touch and pen, so the editor works on phones.
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); onMouseDown(e) }}
+      onPointerMove={(e) => { onMouseMove(e); setCursor(cursorFor(getPos(e))) }}
+      onPointerUp={onMouseUp}
+      onPointerCancel={onMouseUp}
     />
   )
 }

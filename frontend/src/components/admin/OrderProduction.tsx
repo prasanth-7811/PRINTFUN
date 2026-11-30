@@ -1,0 +1,189 @@
+import { useState } from 'react'
+import { Download, FileImage } from 'lucide-react'
+import api from '../../services/api'
+import type { Order, OrderItem, CanvasDesign } from '../../types'
+import { CURRENCY } from '../../config/brand'
+import { pxToCm, type StudioView } from '../../config/printArea'
+
+function layers(json?: string | null): (Partial<CanvasDesign> & { note?: string })[] {
+  if (!json) return []
+  try {
+    const v = JSON.parse(json)
+    return Array.isArray(v) ? v : []
+  } catch {
+    return []
+  }
+}
+
+function downloadName(order: Order, item: OrderItem, side: string, i: number) {
+  return `${order.order_number}-item${item.id}-${side}-${i + 1}`
+}
+
+/** Print-ready view of every item: previews, artwork files, sizes in cm. */
+function PrintFiles({ order }: { order: Order }) {
+  return (
+    <div className="bg-white rounded-3xl border border-zinc-100 p-6 shadow-sm">
+      <h2 className="font-bold text-base text-zinc-900 mb-4 flex items-center gap-2"><FileImage size={16} /> Print files</h2>
+      <div className="space-y-6">
+        {order.items.map(item => (
+          <div key={item.id} className="border border-zinc-100 rounded-2xl p-4">
+            <p className="text-sm font-bold text-zinc-900 mb-3">
+              {(item.product as any)?.name || 'Custom garment'} · {item.colour} · {item.print_option_id?.replace(/_/g, ' ')}
+            </p>
+            <div className="grid sm:grid-cols-2 gap-4">
+              {(['front', 'back'] as StudioView[]).map(side => {
+                const list = layers(side === 'front' ? item.front_design : item.back_design)
+                const preview = side === 'front' ? item.front_preview : item.back_preview
+                const dims = side === 'front' ? item.front_dimensions : item.back_dimensions
+                return (
+                  <div key={side}>
+                    <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">{side}</p>
+                    {preview
+                      ? <a href={preview} target="_blank" rel="noreferrer"><img src={preview} alt={`${side} mock-up`} className="w-full rounded-xl border border-zinc-100 bg-zinc-50" /></a>
+                      : <div className="text-xs text-zinc-400 bg-zinc-50 rounded-xl p-3">{list.length ? 'No mock-up saved.' : 'No print on this side.'}</div>}
+                    {list.length > 0 && (
+                      <ul className="mt-2 space-y-1.5">
+                        {list.map((d, i) => (
+                          <li key={d.id || i} className="text-xs text-zinc-600 flex items-center justify-between gap-2">
+                            <span>
+                              {d.type === 'text' ? `Text "${d.text}" (${d.fontFamily || 'Inter'}, ${d.color})` : `Artwork ${i + 1}`}
+                              {d.width && d.height ? ` · ${pxToCm(side, d.width).toFixed(1)} × ${pxToCm(side, d.height).toFixed(1)} cm` : ''}
+                              {d.rotation ? ` · ${Math.round(d.rotation)}°` : ''}
+                              {d.note ? ` · ${d.note}` : ''}
+                            </span>
+                            {d.type === 'image' && d.src && (
+                              <a href={d.src} download={downloadName(order, item, side, i)} target="_blank" rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-semibold text-zinc-900 underline shrink-0">
+                                <Download size={12} /> File
+                              </a>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {list.length > 0 && dims && <p className="text-[11px] text-zinc-400 mt-1">Largest print: {dims.width} × {dims.height} cm</p>}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function DesignRequests({ order, onChange }: { order: Order; onChange: () => void }) {
+  const [response, setResponse] = useState<Record<number, string>>({})
+  const [busy, setBusy] = useState<number | null>(null)
+  const [error, setError] = useState('')
+  const reqs = order.design_requests || []
+  if (!reqs.length) return null
+  const resolve = async (id: number, status: 'applied' | 'declined') => {
+    setBusy(id)
+    setError('')
+    try {
+      await api.put(`/orders/admin/design-requests/${id}`, { status, response: response[id] || '' })
+      onChange()
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Could not update the request.')
+    } finally {
+      setBusy(null)
+    }
+  }
+  return (
+    <div className="bg-white rounded-3xl border border-zinc-100 p-6 shadow-sm">
+      <h2 className="font-bold text-base text-zinc-900 mb-4">Design change requests</h2>
+      <div className="space-y-4">
+        {reqs.map(r => (
+          <div key={r.id} className="border border-zinc-100 rounded-2xl p-4 text-sm">
+            <div className="flex justify-between gap-2">
+              <p className="text-zinc-800">&ldquo;{r.message}&rdquo;</p>
+              <span className={`text-xs font-semibold px-2 py-0.5 rounded-full h-fit ${r.status === 'open' ? 'bg-amber-100 text-amber-700' : r.status === 'applied' ? 'bg-green-100 text-green-700' : 'bg-zinc-100 text-zinc-600'}`}>{r.status}</span>
+            </div>
+            <p className="text-xs text-zinc-400 mt-1">{new Date(r.created_at).toLocaleString('en-IN')}{r.side ? ` · ${r.side}` : ''}{r.order_item_id ? ` · item ${r.order_item_id}` : ''}</p>
+            {r.new_artwork && (
+              <a href={r.new_artwork} target="_blank" rel="noreferrer" className="block mt-2">
+                <img src={r.new_artwork} alt="Replacement artwork" className="max-h-40 rounded-lg border border-zinc-100 bg-zinc-50" />
+              </a>
+            )}
+            {r.status === 'open' ? (
+              <div className="mt-3 space-y-2">
+                <input value={response[r.id] || ''} onChange={e => setResponse({ ...response, [r.id]: e.target.value })}
+                  placeholder="Reply to the customer (optional)" aria-label="Reply to the customer"
+                  className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-sm" />
+                <div className="flex gap-2">
+                  <button disabled={busy === r.id} onClick={() => resolve(r.id, 'applied')} className="bg-black text-white px-4 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50">
+                    {r.new_artwork ? 'Apply new artwork' : 'Mark done'}</button>
+                  <button disabled={busy === r.id} onClick={() => resolve(r.id, 'declined')} className="border border-zinc-200 px-4 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-50">Decline</button>
+                </div>
+              </div>
+            ) : r.admin_response && <p className="text-xs text-zinc-500 mt-2">Reply: {r.admin_response}</p>}
+          </div>
+        ))}
+      </div>
+      {error && <p className="text-sm text-red-600 mt-3" role="alert">{error}</p>}
+    </div>
+  )
+}
+
+interface PaymentRecord { id: number; status: string; amount: number; method: string | null; mode: string; provider_payment_id: string | null; provider_order_id: string | null; error: string | null; created_at: string }
+
+function Payments({ order, onChange }: { order: Order & { payments?: PaymentRecord[] }; onChange: () => void }) {
+  const [reference, setReference] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const record = async () => {
+    if (!confirm(`Mark order #${order.order_number} as paid (${CURRENCY}${order.total}) with reference ${reference}?`)) return
+    setBusy(true)
+    setError('')
+    try {
+      await api.put(`/orders/admin/${order.id}/payment`, { payment_status: 'paid', reference })
+      setReference('')
+      onChange()
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Could not record payment.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="bg-white rounded-3xl border border-zinc-100 p-6 shadow-sm">
+      <h2 className="font-bold text-base text-zinc-900 mb-3">Payment records</h2>
+      {(order.payments || []).length === 0
+        ? <p className="text-sm text-zinc-500">No gateway transactions for this order.</p>
+        : (
+          <ul className="space-y-2 text-sm">
+            {order.payments!.map(p => (
+              <li key={p.id} className="flex justify-between gap-2 border-b border-zinc-50 pb-2">
+                <span>{new Date(p.created_at).toLocaleString('en-IN')} · <span className="font-mono text-xs">{p.provider_payment_id || p.provider_order_id}</span> · {p.method || '—'} · <b>{p.mode.toUpperCase()}</b>
+                  {p.error && <span className="block text-xs text-red-500">{p.error}</span>}</span>
+                <span className="font-semibold">{p.status} · {CURRENCY}{p.amount}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      {order.payment_status !== 'paid' && order.status !== 'cancelled' && (
+        <div className="mt-4 pt-4 border-t border-zinc-100">
+          <p className="text-xs text-zinc-500 mb-2">Collected payment outside the gateway (UPI to shop, bank transfer)? Record it with the transaction reference.</p>
+          <div className="flex gap-2">
+            <input value={reference} onChange={e => setReference(e.target.value)} placeholder="UTR / transaction reference" aria-label="Transaction reference"
+              className="flex-1 px-3 py-2 border border-zinc-200 rounded-xl text-sm" />
+            <button onClick={record} disabled={busy || reference.trim().length < 4} className="bg-black text-white px-4 py-2 rounded-xl text-xs font-semibold disabled:opacity-40">Mark paid</button>
+          </div>
+          {error && <p className="text-sm text-red-600 mt-2" role="alert">{error}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export default function OrderProduction({ order, onChange }: { order: Order; onChange: () => void }) {
+  return (
+    <>
+      <PrintFiles order={order} />
+      <DesignRequests order={order} onChange={onChange} />
+      <Payments order={order as Order & { payments?: PaymentRecord[] }} onChange={onChange} />
+    </>
+  )
+}

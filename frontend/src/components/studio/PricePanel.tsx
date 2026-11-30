@@ -3,15 +3,15 @@ import { CURRENCY, PRINT_OPTIONS, type PrintOptionId } from '../../config/brand'
 interface Props {
   basePrice: number
   printOptionId: PrintOptionId
+  printCost: number       // per garment, from admin settings
   totalQty: number
   courierCharge: number   // passed from parent — 80 for kids round neck, admin value for others
   couponDiscount: number
 }
 
-export default function PricePanel({ basePrice, printOptionId, totalQty, courierCharge, couponDiscount }: Props) {
+export default function PricePanel({ basePrice, printOptionId, printCost, totalQty, courierCharge, couponDiscount }: Props) {
   const qty = Math.max(totalQty, 1)
   const option = PRINT_OPTIONS.find(o => o.id === printOptionId) || PRINT_OPTIONS[0]
-  const printCost = option.frontCost + option.backCost
   const subtotal = (basePrice + printCost) * qty
   const total = subtotal + courierCharge - couponDiscount
 

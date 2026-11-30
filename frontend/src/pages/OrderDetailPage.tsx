@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import PaymentStatusPanel from '../components/checkout/PaymentStatusPanel'
+import DesignChangeRequest from '../components/orders/DesignChangeRequest'
 import { useParams } from 'react-router-dom'
 import { Truck, CheckCircle, Clock, MessageCircle } from 'lucide-react'
 import { orderService } from '../services/orders'
@@ -11,7 +13,7 @@ const TIMELINE: { status: OrderStatus; label: string }[] = [
   { status: 'confirmed', label: 'Confirmed' },
   { status: 'design_review', label: 'Design Review' },
   { status: 'design_approved', label: 'Design Approved' },
-  { status: 'printing', label: 'Printing' },
+  { status: 'printing', label: 'Production' },
   { status: 'quality_check', label: 'Quality Check' },
   { status: 'packed', label: 'Packed' },
   { status: 'shipped', label: 'Shipped' },
@@ -19,28 +21,22 @@ const TIMELINE: { status: OrderStatus; label: string }[] = [
   { status: 'delivered', label: 'Delivered' },
 ]
 
-const MOCK_ORDER: Order = {
-  id: 1, order_number: 'TZ-2024-001', status: 'printing', total: 1347, subtotal: 1198, delivery: 0, discount: 0,
-  payment_status: 'paid', payment_method: 'upi', created_at: '2024-01-15T10:30:00Z',
-  estimated_delivery: '2024-01-22', tracking_id: 'BD123456789IN', courier: 'BlueDart',
-  address: { full_name: 'Rahul Sharma', phone: '9876543210', email: 'rahul@example.com', line1: '12 MG Road', area: 'Anna Nagar', city: 'Chennai', state: 'Tamil Nadu', pincode: '600040' },
-  items: [{ id: 1, product: { id: 1, name: 'Classic Oversized Tee', images: ['https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200&q=80'] } as any, colour: 'Black', colour_hex: '#000', sizes: { M: 2, L: 1 }, base_price: 599, front_print_cost: 149, back_print_cost: 149, total: 1347 }],
-  status_history: [
-    { status: 'placed', timestamp: '2024-01-15T10:30:00Z' },
-    { status: 'confirmed', timestamp: '2024-01-15T11:00:00Z' },
-    { status: 'design_review', timestamp: '2024-01-15T14:00:00Z' },
-    { status: 'design_approved', timestamp: '2024-01-16T09:00:00Z' },
-    { status: 'printing', timestamp: '2024-01-16T10:00:00Z' },
-  ],
-}
-
 export default function OrderDetailPage() {
   const { id } = useParams()
-  const [order, setOrder] = useState<Order>(MOCK_ORDER)
+  const { data: order, isLoading, isError, refetch } = useQuery({
+    queryKey: ['order', String(id)], queryFn: () => orderService.getOrder(id!), enabled: !!id,
+  })
 
-  useEffect(() => {
-    orderService.getOrder(id!).then(setOrder).catch(() => setOrder(MOCK_ORDER))
-  }, [id])
+  if (isLoading) return <div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin" aria-label="Loading order" /></div>
+  if (isError || !order) return (
+    <div className="min-h-screen bg-zinc-50 flex items-center justify-center px-4 text-center">
+      <div>
+        <h2 className="text-xl font-black text-zinc-900 mb-2">Couldn&apos;t load this order</h2>
+        <p className="text-zinc-500 text-sm mb-6">It may not exist, or your connection dropped.</p>
+        <button onClick={() => refetch()} className="bg-black text-white px-6 py-3 rounded-xl font-semibold text-sm">Retry</button>
+      </div>
+    </div>
+  )
 
   const currentIdx = TIMELINE.findIndex(t => t.status === order.status)
 
@@ -103,7 +99,7 @@ export default function OrderDetailPage() {
               {order.items.map(item => (
                 <div key={item.id} className="flex gap-3">
                   <div className="w-14 h-14 rounded-xl bg-zinc-100 overflow-hidden shrink-0">
-                    <img src={item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-full h-full object-cover" />
+                    <img src={item.front_preview || item.back_preview || item.product?.images?.[0] || PLACEHOLDER_IMAGE} alt="" className="w-full h-full object-cover" />
                   </div>
                   <div>
                     <p className="text-sm font-semibold text-zinc-900">{item.product?.name}</p>
@@ -123,16 +119,15 @@ export default function OrderDetailPage() {
               <h3 className="font-semibold text-sm text-zinc-900 mb-3">Payment</h3>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between text-zinc-600"><span>Subtotal</span><span>{CURRENCY}{order.subtotal}</span></div>
-                <div className="flex justify-between text-zinc-600"><span>Delivery</span><span>{order.delivery === 0 ? <span className="text-green-600">Free</span> : `${CURRENCY}${order.delivery}`}</span></div>
+                {order.discount > 0 && <div className="flex justify-between text-green-600"><span>Discount{order.coupon_code ? ` (${order.coupon_code})` : ''}</span><span>−{CURRENCY}{order.discount}</span></div>}
+                <div className="flex justify-between text-zinc-600"><span>Courier</span><span>{CURRENCY}{order.delivery}</span></div>
+                {!!order.gst && <div className="flex justify-between text-zinc-600"><span>GST ({order.gst_percent}%)</span><span>{CURRENCY}{order.gst}</span></div>}
                 <div className="flex justify-between font-bold text-zinc-900 pt-1 border-t border-zinc-100"><span>Total</span><span>{CURRENCY}{order.total}</span></div>
               </div>
-              <div className="mt-3 flex items-center gap-2">
-                <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${order.payment_status === 'paid' ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700'}`}>
-                  {order.payment_status === 'paid' ? '✓ Paid' : 'Pending'}
-                </span>
-                <span className="text-xs text-zinc-400 capitalize">{order.payment_method}</span>
-              </div>
+              <div className="mt-3"><PaymentStatusPanel order={order} /></div>
             </div>
+
+            <DesignChangeRequest order={order} />
 
             {/* Address */}
             <div className="bg-white rounded-2xl border border-zinc-100 p-5">

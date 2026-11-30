@@ -12,10 +12,11 @@ import {
   AlertCircle,
   ExternalLink,
 } from 'lucide-react'
-import { CURRENCY } from '../../config/brand'
+import { PLACEHOLDER_IMAGE, CURRENCY } from '../../config/brand'
 import { STORE_WHATSAPP_DISPLAY } from '../../utils/whatsapp'
 import { orderService } from '../../services/orders'
 import type { Order, OrderStatus } from '../../types'
+import OrderProduction from '../../components/admin/OrderProduction'
 
 const ALL_STATUSES: OrderStatus[] = [
   'placed',
@@ -243,7 +244,7 @@ export default function AdminOrderDetailPage() {
             <div className="space-y-4">
               {order.items?.map((item) => {
                 const prod = (item.product as any) || {}
-                const img = prod.images?.[0] || 'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=120&q=80'
+                const img = item.front_preview || item.back_preview || prod.images?.[0] || PLACEHOLDER_IMAGE
                 const qty = Object.values(item.sizes || {}).reduce((a, b) => a + b, 0) || 1
 
                 return (
@@ -315,6 +316,7 @@ export default function AdminOrderDetailPage() {
               </div>
             </div>
           </div>
+          <OrderProduction order={order} onChange={loadOrder} />
         </div>
 
         {/* Right Column: Customer Details, Address, Shipping */}

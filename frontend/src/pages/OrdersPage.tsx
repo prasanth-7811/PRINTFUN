@@ -8,7 +8,7 @@ import { CURRENCY, PLACEHOLDER_IMAGE } from '../config/brand'
 const STATUS_LABELS: Record<string, string> = {
   placed: 'Order Placed', confirmed: 'Confirmed', design_review: 'Design Review',
   design_approved: 'Design Approved', design_rejected: 'Design Rejected',
-  printing: 'Printing', quality_check: 'Quality Check', packed: 'Packed',
+  printing: 'Production', quality_check: 'Quality Check', packed: 'Packed',
   shipped: 'Shipped', out_for_delivery: 'Out for Delivery', delivered: 'Delivered',
   cancelled: 'Cancelled',
 }
@@ -22,34 +22,29 @@ const STATUS_COLORS: Record<string, string> = {
   delivered: 'bg-green-100 text-green-700', cancelled: 'bg-zinc-100 text-zinc-600',
 }
 
-// Mock orders for dev
-const MOCK_ORDERS: Order[] = [
-  {
-    id: 1, order_number: 'TZ-2024-001', status: 'printing', total: 1347, subtotal: 1198, delivery: 0, discount: 0,
-    payment_status: 'paid', payment_method: 'upi', created_at: '2024-01-15T10:30:00Z',
-    estimated_delivery: '2024-01-22', tracking_id: 'BD123456789IN', courier: 'BlueDart',
-    address: { full_name: 'Rahul Sharma', phone: '9876543210', email: 'rahul@example.com', line1: '12 MG Road', area: 'Anna Nagar', city: 'Chennai', state: 'Tamil Nadu', pincode: '600040' },
-    items: [{ id: 1, product: { id: 1, name: 'Classic Oversized Tee', images: ['https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=200&q=80'] } as any, colour: 'Black', colour_hex: '#000', sizes: { M: 2, L: 1 }, base_price: 599, front_print_cost: 149, back_print_cost: 149, total: 1347 }],
-    status_history: [
-      { status: 'placed', timestamp: '2024-01-15T10:30:00Z' },
-      { status: 'confirmed', timestamp: '2024-01-15T11:00:00Z' },
-      { status: 'design_review', timestamp: '2024-01-15T14:00:00Z' },
-      { status: 'design_approved', timestamp: '2024-01-16T09:00:00Z' },
-      { status: 'printing', timestamp: '2024-01-16T10:00:00Z' },
-    ],
-  },
-]
-
 export default function OrdersPage() {
-  const [orders, setOrders] = useState<Order[]>(MOCK_ORDERS)
-  const [loading, setLoading] = useState(false)
+  const [orders, setOrders] = useState<Order[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
 
-  useEffect(() => {
+  const load = () => {
     setLoading(true)
-    orderService.getOrders().then(setOrders).catch(() => setOrders(MOCK_ORDERS)).finally(() => setLoading(false))
-  }, [])
+    setError(false)
+    orderService.getOrders().then(setOrders).catch(() => setError(true)).finally(() => setLoading(false))
+  }
+  useEffect(load, [])
 
-  if (loading) return <div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin" /></div>
+  if (loading) return <div className="min-h-screen flex items-center justify-center"><div className="w-8 h-8 border-2 border-black border-t-transparent rounded-full animate-spin" aria-label="Loading orders" /></div>
+
+  if (error) return (
+    <div className="min-h-screen bg-zinc-50 flex items-center justify-center px-4 text-center">
+      <div>
+        <h2 className="text-xl font-black text-zinc-900 mb-2">Couldn&apos;t load your orders</h2>
+        <p className="text-zinc-500 text-sm mb-6">Please check your connection and try again.</p>
+        <button onClick={load} className="bg-black text-white px-6 py-3 rounded-xl font-semibold text-sm">Retry</button>
+      </div>
+    </div>
+  )
 
   if (orders.length === 0) return (
     <div className="min-h-screen bg-zinc-50 flex items-center justify-center px-4">

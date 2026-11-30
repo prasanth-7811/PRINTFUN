@@ -4,7 +4,7 @@ from werkzeug.utils import secure_filename
 from ..extensions import db
 from ..models import Product, ProductVariant, Inventory
 from ..utils.auth import admin_required
-from ..utils.uploads import allowed_file
+from ..utils.uploads import save_upload, StorageNotConfigured
 
 products_bp = Blueprint('products', __name__)
 
@@ -131,18 +131,13 @@ def get_product(product_id):
 # ---------------------------------------------------------------------------
 
 def _save_images(files):
-    """Persist uploaded images and return their public URLs."""
+    """Persist uploaded images (S3 in production) and return their public URLs."""
     urls = []
-    upload_dir = os.path.join(current_app.config['UPLOAD_FOLDER'], 'products')
-    os.makedirs(upload_dir, exist_ok=True)
     for f in files:
         if not f or not f.filename:
             continue
-        if not allowed_file(f.filename):
-            continue
-        filename = f"{os.urandom(8).hex()}_{secure_filename(f.filename)}"
-        f.save(os.path.join(upload_dir, filename))
-        urls.append(f"/uploads/products/{filename}")
+        url, _w, _h = save_upload(f, subfolder='products')
+        urls.append(url)
     return urls
 
 
@@ -187,7 +182,12 @@ def update_product(product_id):
 @admin_required
 def upload_product_images(product_id):
     product = Product.query.get_or_404(product_id)
-    urls = _save_images(request.files.getlist('images'))
+    try:
+        urls = _save_images(request.files.getlist('images'))
+    except StorageNotConfigured as exc:
+        return jsonify({'message': str(exc)}), 503
+    except ValueError as exc:
+        return jsonify({'message': str(exc)}), 422
     images = list(product.images or [])
     images.extend(urls)
     product.images = images

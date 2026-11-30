@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCcw, Minus, Plus, Lock, Unlock } from 'lucide-react'
 import { nanoid } from 'nanoid'
@@ -7,10 +7,17 @@ import TshirtCanvas from '../components/studio/TshirtCanvas'
 import UploadPanel from '../components/studio/UploadPanel'
 import PricePanel from '../components/studio/PricePanel'
 import QualityIndicator from '../components/studio/QualityIndicator'
+import type { Studio3DHandle } from '../components/studio3d/Studio3D'
+import { render2DPreview } from '../components/studio3d/printTexture'
+import { persistImage, shrinkDataUrl } from '../utils/persistImage'
+
+// Three.js is large: load the 3D viewer only when the customer opens it.
+const Viewer3DPanel = lazy(() => import('../components/studio3d/Viewer3DPanel'))
 import type { CanvasDesign, Audience } from '../types'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
-import { PRINT_AREA, PRINT_OPTIONS, COURIER_KIDS_ROUND_NECK, type PrintOptionId } from '../config/brand'
+import { PRINT_AREA, PRINT_OPTIONS, type PrintOptionId } from '../config/brand'
+import { useStoreSettings, printCharge, courierCharge as courierChargeFor } from '../hooks/useStoreSettings'
 import { productService } from '../services/products'
 import {
   type StudioView,
@@ -30,7 +37,6 @@ const FALLBACK_COLOURS = [
   { name: 'Purple', hex: '#7c3aed' },
 ]
 const FALLBACK_SIZES = ['M', 'L', 'XL']
-const FALLBACK_PRICE = 599
 const FONTS = ['Inter', 'Georgia', 'Impact', 'Courier New', 'Arial Black']
 
 type View = StudioView
@@ -41,13 +47,17 @@ interface DesignWithView {
 }
 
 export default function DesignStudioPage() {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
   const { isAuthenticated } = useAuth()
   const { addItem } = useCart()
 
   const [colour, setColour] = useState(FALLBACK_COLOURS[0])
   const [view, setView] = useState<View>('front')
+  const [mode, setMode] = useState<'2d' | '3d'>(() =>
+    new URLSearchParams(window.location.search).get('view3d') === '1' ? '3d' : '2d')
+  const viewer3dRef = useRef<Studio3DHandle>(null)
+  const [cartError, setCartError] = useState('')
   const [frontDesigns, setFrontDesigns] = useState<CanvasDesign[]>([])
   const [backDesigns, setBackDesigns] = useState<CanvasDesign[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -65,15 +75,28 @@ export default function DesignStudioPage() {
   const [addingToCart, setAddingToCart] = useState(false)
   const [lockAspect, setLockAspect] = useState(true)
   const [printOptionId, setPrintOptionId] = useState<PrintOptionId>('none')
-  const [courierCharge, setCourierCharge] = useState<number | null>(null)
 
   // --- Resolve the product + variant being customised ---------------------
   const productIdParam = searchParams.get('product')
-  const { data: product } = useQuery({
+  const { data: paramProduct } = useQuery({
     queryKey: ['product', productIdParam],
     queryFn: () => productService.getProduct(productIdParam!),
     enabled: !!productIdParam,
   })
+  // Live catalogue for the garment picker (and the default when the studio is
+  // opened without a ?product= link).
+  const { data: catalogue } = useQuery({
+    queryKey: ['studio-catalogue'],
+    queryFn: () => productService.getProducts({ per_page: 50 }),
+  })
+  const studioProducts = (catalogue?.items || []).filter(p => !p.coming_soon)
+  const product = paramProduct ?? (productIdParam ? undefined : studioProducts[0])
+  const chooseProduct = (id: string) => {
+    const next = new URLSearchParams(searchParams)
+    next.set('product', id)
+    next.delete('variant')
+    setSearchParams(next, { replace: true })
+  }
 
   const audienceParam = (searchParams.get('audience') as Audience | null) || null
   const variantParam = searchParams.get('variant')
@@ -95,19 +118,14 @@ export default function DesignStudioPage() {
   // Only the colours/sizes this variant actually offers.
   const productColours = variant?.colours?.length ? variant.colours : (product?.colours?.length ? product.colours : FALLBACK_COLOURS)
   const productSizes = variant?.sizes?.length ? variant.sizes : (product?.sizes?.length ? product.sizes : FALLBACK_SIZES)
-  const unitPrice = variant?.price ?? product?.base_price ?? FALLBACK_PRICE
+  const unitPrice = variant?.price ?? product?.base_price ?? 0
   const buyable = !!(variant && variant.configured && !variant.coming_soon && !product?.coming_soon)
 
-  // Determine courier charge: ₹80 fixed for kids round neck, else fetch from admin settings
+  // Courier + printing charges come from the admin settings (same source the
+  // server uses to price the cart).
   const isKidsRoundNeck = product?.type === 'Round Neck' && variant?.audience === 'kids'
-  useEffect(() => {
-    if (isKidsRoundNeck) { setCourierCharge(COURIER_KIDS_ROUND_NECK); return }
-    import('../services/api').then(({ default: api }) => {
-      api.get('/admin/settings').then(r => {
-        setCourierCharge(r.data.delivery_base ?? null)
-      }).catch(() => setCourierCharge(null))
-    })
-  }, [isKidsRoundNeck])
+  const { data: storeSettings } = useStoreSettings()
+  const courierCharge = courierChargeFor(storeSettings, isKidsRoundNeck)
 
   // Auto-select print option based on which sides have designs
   useEffect(() => {
@@ -291,19 +309,35 @@ export default function DesignStudioPage() {
 
   const handleAddToCart = async () => {
     if (!isAuthenticated) { navigate('/login?redirect=/design-studio'); return }
-    if (!buyable) { alert('This variant is not available for purchase yet. Please contact us for pricing.'); return }
+    if (!product || !buyable) { alert('This variant is not available for purchase yet. Please contact us for pricing.'); return }
     if (totalQty === 0) { alert('Please select at least one size and quantity.'); return }
     if (frontDesigns.length === 0 && backDesigns.length === 0) { alert('Add a design to continue'); return }
 
     setAddingToCart(true)
+    setCartError('')
     try {
-      const selectedOption = PRINT_OPTIONS.find(o => o.id === printOptionId) || PRINT_OPTIONS[0]
+      // Mock-ups of each side: 3D snapshot when the 3D view is open, else a 2D render.
+      const preview = async (side: 'front' | 'back', list: CanvasDesign[]) => {
+        if (!list.length) return undefined
+        let url: string | undefined
+        if (mode === '3d' && viewer3dRef.current) {
+          try { url = await viewer3dRef.current.snapshot(side) } catch { url = undefined }
+        }
+        url = url || await render2DPreview(list, colour.hex)
+        return persistImage(await shrinkDataUrl(url), `${side}-preview`)
+      }
+      // Store uploaded artwork in cloud storage (when configured) instead of inline.
+      const persistLayers = (list: CanvasDesign[]) => Promise.all(list.map(async d =>
+        d.type === 'image' && d.src ? { ...d, src: await persistImage(d.src, 'artwork') } : d))
+      const [front, back] = await Promise.all([persistLayers(frontDesigns), persistLayers(backDesigns)])
+      const [front_preview, back_preview] = await Promise.all([preview('front', front), preview('back', back)])
       await addItem({
-        product_id: Number(searchParams.get('product') || 1),
+        front_preview, back_preview,
+        product_id: product!.id,
         variant_id: variant?.id,
         colour: colour.name, colour_hex: colour.hex, sizes: sizeQty,
-        front_design: JSON.stringify(frontDesigns),
-        back_design: JSON.stringify(backDesigns),
+        front_design: JSON.stringify(front),
+        back_design: JSON.stringify(back),
         front_dimensions: frontDesigns.length
           ? largestDesignCm('front', frontDesigns)
           : PRINT_AREA.front,
@@ -311,12 +345,10 @@ export default function DesignStudioPage() {
           ? largestDesignCm('back', backDesigns)
           : PRINT_AREA.back,
         print_option_id: printOptionId,
-        front_print_cost: selectedOption.frontCost,
-        back_print_cost: selectedOption.backCost,
-        delivery_cost: courierCharge ?? 0,
       })
       navigate('/cart')
-    } catch {
+    } catch (err: any) {
+      setCartError(err?.response?.data?.message || err?.message || 'Could not add to cart. Please try again.')
       setAddingToCart(false)
     }
   }
@@ -357,7 +389,7 @@ export default function DesignStudioPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        <div className="grid lg:grid-cols-[280px_1fr_300px] gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)_300px] gap-6 [&>*]:min-w-0">
 
           {/* Left Panel */}
           <div className="space-y-4">
@@ -536,6 +568,21 @@ export default function DesignStudioPage() {
           {/* Center Canvas */}
           <div className="flex flex-col items-center gap-4">
             <div className="bg-white rounded-3xl border border-zinc-100 p-6 w-full max-w-sm shadow-sm">
+              <div className="grid grid-cols-2 gap-1 bg-zinc-100 rounded-xl p-1 mb-4" role="tablist" aria-label="Editor mode">
+                {(['2d', '3d'] as const).map(m => (
+                  <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
+                    className={`py-1.5 text-xs font-semibold rounded-lg transition-colors ${mode === m ? 'bg-white shadow-sm text-zinc-900' : 'text-zinc-500 hover:text-zinc-800'}`}>
+                    {m === '2d' ? 'Edit (2D)' : '3D Preview'}
+                  </button>
+                ))}
+              </div>
+              {mode === '3d' ? (
+                <Suspense fallback={<div className="aspect-[4/5] w-full rounded-2xl bg-zinc-100 animate-pulse flex items-center justify-center text-xs text-zinc-500">Loading 3D studio…</div>}>
+                  <Viewer3DPanel ref={viewer3dRef} productType={product?.type} colourHex={colour.hex}
+                    frontDesigns={frontDesigns} backDesigns={backDesigns} onUnavailable={() => setMode('2d')} />
+                  <p className="text-xs text-zinc-500 mt-2">Use the tools on the left to move, resize or rotate artwork. The 3D view updates instantly.</p>
+                </Suspense>
+              ) : (
               <TshirtCanvas
                 designs={designs}
                 selectedId={selectedId}
@@ -551,7 +598,19 @@ export default function DesignStudioPage() {
                   )
                 }
               />
+              )}
             </div>
+
+            {/* Garment Selector (live catalogue) */}
+            {studioProducts.length > 0 && (
+              <div className="bg-white rounded-2xl border border-zinc-100 p-4 w-full max-w-sm">
+                <label htmlFor="studio-garment" className="text-xs font-semibold text-zinc-500 mb-2 uppercase tracking-wide block">Garment</label>
+                <select id="studio-garment" value={product?.id ?? ''} onChange={e => chooseProduct(e.target.value)}
+                  className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-black">
+                  {studioProducts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </div>
+            )}
 
             {/* Colour Selector */}
 
@@ -617,7 +676,7 @@ export default function DesignStudioPage() {
                         className="text-black" />
                       <span className="text-xs font-medium text-zinc-800">{opt.label}</span>
                     </div>
-                    <span className="text-xs font-bold text-zinc-700">+₹{opt.frontCost + opt.backCost}</span>
+                    <span className="text-xs font-bold text-zinc-700">{printCharge(storeSettings, opt.id) === null ? '…' : `+₹${printCharge(storeSettings, opt.id)}`}</span>
                   </label>
                 ))}
               </div>
@@ -626,6 +685,7 @@ export default function DesignStudioPage() {
             <PricePanel
               basePrice={unitPrice}
               printOptionId={printOptionId}
+              printCost={printCharge(storeSettings, printOptionId) ?? 0}
               totalQty={totalQty}
               courierCharge={courierCharge ?? 0}
               couponDiscount={0}
@@ -653,6 +713,7 @@ export default function DesignStudioPage() {
                 : <><ShoppingCart size={16} /> Add to Cart</>
               }
             </button>
+            {cartError && <p className="text-xs text-red-600 mt-2" role="alert">{cartError}</p>}
             {!buyable && (
               <p className="text-xs text-amber-600 text-center">Not available for purchase yet</p>
             )}

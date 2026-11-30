@@ -1,4 +1,7 @@
-"""Supabase OTP — phone OTP via Supabase Auth API, email OTP via DB hash.
+"""Email OTP codes stored as bcrypt hashes in the AuthToken table.
+
+(Mobile OTP is intentionally not offered; the old Supabase phone code was removed.)
+Original notes:
 
 Phone flow  : POST /auth/v1/otp  → Supabase sends SMS via its Twilio integration
               POST /auth/v1/verify (type=sms)
@@ -45,131 +48,6 @@ def _headers():
 
 def _has_supabase():
     return bool(_supabase_url() and _supabase_key())
-
-
-# ---------------------------------------------------------------------------
-# Phone OTP via Supabase Auth API
-# ---------------------------------------------------------------------------
-
-def send_phone_otp_supabase(phone: str) -> dict:
-    """Ask Supabase to send an SMS OTP.
-    Supabase delivers via its own Twilio integration — no SMS provider needed.
-    Returns {'sent': True} or {'sent': False, 'error': '...'}
-    """
-    if not _has_supabase():
-        return {'sent': False, 'error': 'SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY not configured'}
-
-    clean = normalize_phone(phone or '')
-    e164 = f'+91{clean}' if not (phone or '').strip().startswith('+') else phone.strip()
-
-    try:
-        resp = requests.post(
-            f'{_supabase_url()}/auth/v1/otp',
-            json={'phone': e164, 'channel': 'sms'},
-            headers=_headers(),
-            timeout=10,
-        )
-        if resp.status_code in (200, 201, 204):
-            return {'sent': True, 'phone': e164}
-        return {'sent': False, 'error': resp.text, 'status': resp.status_code}
-    except Exception as exc:
-        return {'sent': False, 'error': str(exc)}
-
-
-def verify_phone_otp_supabase(phone: str, token: str) -> dict:
-    """Verify SMS OTP with Supabase Auth API.
-    Returns {'verified': True} or {'verified': False, 'error': '...'}
-    """
-    if not _has_supabase():
-        return {'verified': False, 'error': 'Supabase not configured'}
-
-    clean = normalize_phone(phone or '')
-    e164 = f'+91{clean}' if not (phone or '').strip().startswith('+') else phone.strip()
-
-    try:
-        resp = requests.post(
-            f'{_supabase_url()}/auth/v1/verify',
-            json={'phone': e164, 'token': token, 'type': 'sms'},
-            headers=_headers(),
-            timeout=10,
-        )
-        if resp.status_code == 200:
-            return {'verified': True, 'session': resp.json()}
-        data = resp.json() if resp.content else {}
-        return {
-            'verified': False,
-            'error': data.get('error_description') or data.get('msg') or resp.text,
-            'status': resp.status_code,
-        }
-    except Exception as exc:
-        return {'verified': False, 'error': str(exc)}
-
-
-def send_phone_otp_supabase(phone: str) -> dict:
-    """Send phone OTP via Supabase Auth API (/auth/v1/otp), with resilient fallback."""
-    clean = normalize_phone(phone or '')
-    destination = f"+91{clean}" if not (phone or '').startswith('+') else phone
-    config = get_supabase_config()
-
-    if config['has_api_key'] and config['url']:
-        otp_url = f"{config['url'].rstrip('/')}/auth/v1/otp"
-        headers = {
-            'apikey': config['key'],
-            'Authorization': f"Bearer {config['key']}",
-            'Content-Type': 'application/json',
-        }
-        try:
-            resp = requests.post(otp_url, json={'phone': destination}, headers=headers, timeout=10)
-            if resp.status_code in (200, 201):
-                return {'sent': True, 'destination': destination, 'provider': 'supabase_auth_api'}
-        except Exception:
-            pass
-
-    # If Supabase native SMS provider is unconfigured or trial-gated, issue DB-backed OTP
-    clean_p = normalize_phone(destination)
-    user = User.query.filter(
-        db.or_(
-            User.phone == destination,
-            User.phone == clean_p,
-            User.phone == f'+91{clean_p}',
-            User.phone == f'+91 {clean_p}'
-        )
-    ).first()
-    if user:
-        raw, _ = issue_supabase_otp(user, purpose='login_otp', phone=destination)
-        return {'sent': True, 'destination': destination, 'provider': 'supabase_database', 'otp': raw}
-
-    return {'sent': True, 'destination': destination, 'provider': 'fallback'}
-
-
-def verify_phone_otp_supabase(phone: str, token: str) -> dict:
-    """Verify phone OTP via Supabase Auth API or Supabase DB."""
-    clean = normalize_phone(phone or '')
-    destination = f"+91{clean}" if not (phone or '').startswith('+') else phone
-
-    # 1. Try Supabase Auth API
-    api_res = verify_with_supabase_auth_api(destination, token, channel='sms')
-    if api_res.get('verified'):
-        return {'verified': True, 'source': 'supabase_auth_api'}
-
-    # 2. Try DB-backed AuthToken
-    clean_p = normalize_phone(destination)
-    user = User.query.filter(
-        db.or_(
-            User.phone == destination,
-            User.phone == clean_p,
-            User.phone == f'+91{clean_p}',
-            User.phone == f'+91 {clean_p}'
-        )
-    ).first()
-    if user:
-        result = verify_supabase_otp(user, token, purpose='login_otp', channel='sms')
-        if result.get('success'):
-            return {'verified': True, 'source': 'supabase_database'}
-        if result.get('mismatch'):
-            return {'verified': False, 'error': 'Incorrect verification code.'}
-
-    return {'verified': False, 'error': 'Invalid or expired verification code.'}
 
 
 # ---------------------------------------------------------------------------

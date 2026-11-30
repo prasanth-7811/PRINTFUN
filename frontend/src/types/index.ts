@@ -3,7 +3,7 @@ export interface User {
   name: string
   email: string
   phone?: string
-  role: 'customer' | 'admin' | 'manager' | 'production' | 'shipping'
+  role: 'customer' | 'admin'
   avatar?: string
   email_verified: boolean
   phone_verified?: boolean
@@ -72,6 +72,8 @@ export interface ProductVariant {
   coming_soon: boolean
   /** has price + sizes + colours, i.e. can be bought */
   configured: boolean
+  /** tracked stock: {colour: {size: qty}}; missing combinations are made to order */
+  stock?: Record<string, Record<string, number>>
 }
 
 export interface Design {
@@ -140,6 +142,8 @@ export interface CartItem {
   back_print_cost: number
   delivery_cost: number
   print_option_id?: string
+  front_preview?: string | null
+  back_preview?: string | null
   total: number
 }
 
@@ -159,7 +163,53 @@ export interface Order {
   estimated_delivery?: string
   tracking_id?: string
   courier?: string
+  payment_id?: string | null
+  coupon_code?: string | null
+  special_instructions?: string | null
+  gst?: number
+  gst_percent?: number
+  payment_required?: boolean
+  design_requests?: DesignChangeRequest[]
   status_history: OrderStatusHistory[]
+}
+
+export interface QuoteLine {
+  cart_item_id: number
+  product_id: number
+  product_name: string
+  variant_id: number | null
+  variant_name: string | null
+  colour: string
+  sizes: Record<string, number>
+  qty: number
+  unit_price: number
+  print_option_id: string
+  print_option_label: string | null
+  print_charge: number
+  goods_total: number
+  courier: number
+}
+
+/** Authoritative price breakdown computed by the server. */
+export interface CartQuote {
+  lines: QuoteLine[]
+  errors: { cart_item_id: number; message: string }[]
+  subtotal: number
+  courier: number
+  discount: number
+  coupon_code: string | null
+  coupon_error: string | null
+  gst_percent: number
+  gst: number
+  total: number
+  currency: 'INR'
+}
+
+export interface PaymentConfig {
+  provider: 'razorpay'
+  enabled: boolean
+  mode: 'test' | 'live' | null
+  key_id: string | null
 }
 
 export type OrderStatus =
@@ -190,7 +240,21 @@ export interface OrderItem {
   front_print_cost: number
   back_print_cost: number
   print_option_id?: string
+  front_preview?: string | null
+  back_preview?: string | null
   total: number
+}
+
+export interface DesignChangeRequest {
+  id: number
+  order_item_id: number | null
+  message: string
+  side: 'front' | 'back' | null
+  new_artwork: string | null
+  status: 'open' | 'applied' | 'declined'
+  admin_response: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface OrderStatusHistory {
