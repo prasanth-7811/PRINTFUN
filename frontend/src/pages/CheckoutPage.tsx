@@ -179,20 +179,20 @@ export default function CheckoutPage() {
                   <h2 className="font-bold text-lg text-zinc-900">Contact</h2>
                   <Field id="co-name" label="Full name" required>
                     <input id="co-name" required value={address.full_name} onChange={set('full_name')} autoComplete="name"
-                      placeholder="Name for delivery" className={inputCls} />
+                      placeholder="Full name of the person receiving the order" className={inputCls} />
                   </Field>
                   <Field id="co-phone" label="Mobile number" required hint="The courier will call this number for delivery.">
                     <div className="flex rounded-xl border border-zinc-200 focus-within:ring-2 focus-within:ring-black overflow-hidden">
                       <span className="px-3 flex items-center text-sm text-zinc-500 bg-zinc-50 border-r border-zinc-200 select-none">+91</span>
                       <input id="co-phone" required type="tel" inputMode="numeric" autoComplete="tel-national"
-                        placeholder="98765 43210" aria-describedby="co-phone-hint"
+                        placeholder="10-digit mobile number" aria-describedby="co-phone-hint"
                         value={address.phone} onChange={e => setAddress(a => ({ ...a, phone: cleanMobileInput(e.target.value) }))}
                         className="flex-1 min-w-0 px-3 py-3 text-base sm:text-sm focus:outline-none tracking-wide" />
                     </div>
                   </Field>
                   <Field id="co-email" label="Email" required hint="Order updates are sent here.">
                     <input id="co-email" required type="email" autoComplete="email" value={address.email || ''} onChange={set('email')}
-                      placeholder="you@example.com" className={inputCls} />
+                      placeholder="Email for order updates" className={inputCls} />
                   </Field>
                 </section>
 
@@ -200,25 +200,25 @@ export default function CheckoutPage() {
                   <h2 className="font-bold text-lg text-zinc-900">Delivery address</h2>
                   <Field id="co-line1" label="House / flat no., street" required>
                     <input id="co-line1" required value={address.line1} onChange={set('line1')} autoComplete="address-line1"
-                      placeholder="12, Gandhi Street" className={inputCls} />
+                      placeholder="House / flat number and street name" className={inputCls} />
                   </Field>
                   <Field id="co-line2" label="Landmark">
                     <input id="co-line2" value={address.line2 || ''} onChange={set('line2')} autoComplete="address-line2"
-                      placeholder="Near …" className={inputCls} />
+                      placeholder="A nearby landmark" className={inputCls} />
                   </Field>
                   <div className="grid grid-cols-2 gap-3 sm:gap-4">
                     <Field id="co-pincode" label="Pincode" required>
                       <input id="co-pincode" required inputMode="numeric" autoComplete="postal-code"
                         value={address.pincode} onChange={e => setAddress(a => ({ ...a, pincode: e.target.value.replace(/\D/g, '').slice(0, 6) }))}
-                        placeholder="600001" className={inputCls} />
+                        placeholder="6-digit pincode" className={inputCls} />
                     </Field>
                     <Field id="co-area" label="Area" required>
                       <input id="co-area" required value={address.area} onChange={set('area')} autoComplete="address-level3"
-                        placeholder="Locality" className={inputCls} />
+                        placeholder="Locality or area" className={inputCls} />
                     </Field>
                     <Field id="co-city" label="City" required>
                       <input id="co-city" required value={address.city} onChange={set('city')} autoComplete="address-level2"
-                        placeholder="Chennai" className={inputCls} />
+                        placeholder="Your city" className={inputCls} />
                     </Field>
                     <Field id="co-state" label="State" required>
                       <select id="co-state" required value={address.state} onChange={set('state')} autoComplete="address-level1"
@@ -229,7 +229,7 @@ export default function CheckoutPage() {
                   </div>
                   <Field id="co-notes" label="Delivery instructions">
                     <textarea id="co-notes" value={address.instructions || ''} onChange={set('instructions')} rows={2}
-                      placeholder="Optional, e.g. call before delivery" className={`${inputCls} resize-none`} />
+                      placeholder="Anything the courier should know" className={`${inputCls} resize-none`} />
                   </Field>
                 </section>
 
@@ -244,7 +244,7 @@ export default function CheckoutPage() {
                         <input id="co-company" value={address.company || ''} onChange={set('company')} autoComplete="organization" className={inputCls} />
                       </Field>
                       <Field id="co-gst" label="GST number">
-                        <input id="co-gst" value={address.gst || ''} maxLength={15} placeholder="33ABCDE1234F1Z5"
+                        <input id="co-gst" value={address.gst || ''} maxLength={15} placeholder="15-character GSTIN"
                           onChange={e => setAddress(a => ({ ...a, gst: e.target.value.toUpperCase().replace(/\s/g, '') }))}
                           className={`${inputCls} uppercase`} />
                       </Field>

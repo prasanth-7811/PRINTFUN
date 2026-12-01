@@ -74,7 +74,7 @@ export default function LoginPage() {
           type="email"
           value={identifier}
           onChange={setIdentifier}
-          placeholder="you@example.com"
+          placeholder="Enter your registered email address"
           autoComplete="email"
           required
         />
@@ -84,7 +84,7 @@ export default function LoginPage() {
             label="Password"
             value={password}
             onChange={setPassword}
-            placeholder="••••••••"
+            placeholder="Enter your password"
             autoComplete="current-password"
           />
           <div className="flex items-center justify-between mt-3">

@@ -203,21 +203,21 @@ export default function AccountPage() {
                     label="Current Password"
                     value={pw.current}
                     onChange={(v) => setPw(p => ({ ...p, current: v }))}
-                    placeholder="••••••••"
+                    placeholder="Enter your current password"
                     autoComplete="current-password"
                   />
                   <PasswordField
                     label="New Password"
                     value={pw.next}
                     onChange={(v) => setPw(p => ({ ...p, next: v }))}
-                    placeholder="Min. 8 characters"
+                    placeholder="At least 8 characters"
                     autoComplete="new-password"
                   />
                   <PasswordField
                     label="Confirm New Password"
                     value={pw.confirm}
                     onChange={(v) => setPw(p => ({ ...p, confirm: v }))}
-                    placeholder="Repeat new password"
+                    placeholder="Re-enter the new password"
                     autoComplete="new-password"
                   />
                   <button

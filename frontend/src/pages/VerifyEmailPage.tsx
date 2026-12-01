@@ -187,7 +187,7 @@ export default function VerifyEmailPage() {
           <div>
             <label htmlFor="verify-email" className="text-xs font-semibold text-zinc-700 mb-1.5 block">Email address</label>
             <input id="verify-email" type="email" value={email} onChange={e => setEmail(e.target.value.trim())} autoComplete="email"
-              placeholder="you@example.com"
+              placeholder="Enter the email you signed up with"
               className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
           </div>
         )}

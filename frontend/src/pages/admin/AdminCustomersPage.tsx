@@ -196,19 +196,19 @@ export default function AdminCustomersPage() {
             <div>
               <label className="text-xs font-medium text-zinc-500 mb-1 block">Full Name *</label>
               <input value={createForm.name} onChange={e => setCreateForm(f => ({ ...f, name: e.target.value }))}
-                placeholder="Rahul Sharma"
+                placeholder="Customer full name"
                 className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
             </div>
             <div>
               <label className="text-xs font-medium text-zinc-500 mb-1 block">Email *</label>
               <input type="email" value={createForm.email} onChange={e => setCreateForm(f => ({ ...f, email: e.target.value }))}
-                placeholder="rahul@example.com"
+                placeholder="Customer email address"
                 className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
             </div>
             <div>
               <label className="text-xs font-medium text-zinc-500 mb-1 block">Phone</label>
               <input value={createForm.phone} onChange={e => setCreateForm(f => ({ ...f, phone: e.target.value }))}
-                placeholder="+91 98765 43210"
+                placeholder="10-digit mobile number"
                 className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
             </div>
             <div>
@@ -221,7 +221,7 @@ export default function AdminCustomersPage() {
             <div className="col-span-2">
               <label className="text-xs font-medium text-zinc-500 mb-1 block">Password *</label>
               <input type="password" value={createForm.password} onChange={e => setCreateForm(f => ({ ...f, password: e.target.value }))}
-                placeholder="Min 8 characters"
+                placeholder="At least 8 characters"
                 className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
             </div>
           </div>

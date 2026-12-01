@@ -62,7 +62,7 @@ export default function AdminLoginPage() {
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 className="w-full px-4 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20"
-                placeholder="admin@printheaven.co.in"
+                placeholder="Enter the admin email address"
                 autoComplete="username"
               />
             </div>
@@ -76,7 +76,7 @@ export default function AdminLoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full px-4 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20"
-                placeholder="••••••••"
+                placeholder="Enter the admin password"
                 autoComplete="current-password"
               />
             </div>

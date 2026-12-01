@@ -42,7 +42,7 @@ export function PasswordField({
   label,
   value,
   onChange,
-  placeholder = 'Min. 8 characters',
+  placeholder = 'Create a password (at least 8 characters)',
   id,
   autoComplete,
   error,

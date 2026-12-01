@@ -98,10 +98,10 @@ export function ContactSection() {
             <form onSubmit={handleSubmit} className="bg-zinc-900/60 backdrop-blur-sm border border-zinc-800 rounded-3xl p-6 sm:p-8 lg:p-10 space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 {[
-                  { label: 'Full Name *', key: 'full_name', type: 'text', placeholder: 'Rahul Sharma', required: true },
-                  { label: 'Phone / WhatsApp *', key: 'phone', type: 'tel', placeholder: '+91 98765 43210', required: true },
-                  { label: 'Email *', key: 'email', type: 'email', placeholder: 'you@company.com', required: true },
-                  { label: 'Company Name', key: 'company', type: 'text', placeholder: 'Optional', required: false },
+                  { label: 'Full Name *', key: 'full_name', type: 'text', placeholder: 'Enter your full name', required: true },
+                  { label: 'Phone / WhatsApp *', key: 'phone', type: 'tel', placeholder: 'Mobile or WhatsApp number', required: true },
+                  { label: 'Email *', key: 'email', type: 'email', placeholder: 'Enter your email address', required: true },
+                  { label: 'Company Name', key: 'company', type: 'text', placeholder: 'Company or organisation name', required: false },
                 ].map(f => (
                   <div key={f.key}>
                     <label className="text-xs text-zinc-400 mb-2 block tracking-wide">{f.label}</label>
@@ -134,7 +134,7 @@ export function ContactSection() {
                     min="1"
                     value={form.quantity}
                     onChange={e => setForm(p => ({ ...p, quantity: e.target.value }))}
-                    placeholder="e.g. 50"
+                    placeholder="How many pieces you need"
                     className="w-full bg-zinc-800/50 border border-zinc-700 rounded-xl px-4 py-3 text-white text-sm placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/10 focus:border-transparent transition-all duration-200"
                   />
                 </div>

@@ -499,7 +499,7 @@ export default function AdminOrderDetailPage() {
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
                   rows={2}
-                  placeholder="e.g. Dispatched from Chennai printing hub"
+                  placeholder="Note shown to the customer (optional)"
                   className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black resize-none"
                 />
               </div>

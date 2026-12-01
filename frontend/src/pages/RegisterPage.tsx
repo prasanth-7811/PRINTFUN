@@ -77,7 +77,7 @@ export default function RegisterPage() {
           label="Full Name"
           value={form.name}
           onChange={set('name')}
-          placeholder="Rahul Sharma"
+          placeholder="Enter your full name"
           autoComplete="name"
           error={errors.name}
           required
@@ -88,7 +88,7 @@ export default function RegisterPage() {
           type="email"
           value={form.email}
           onChange={set('email')}
-          placeholder="you@example.com"
+          placeholder="Enter your email address"
           autoComplete="email"
           error={errors.email}
           required
@@ -109,7 +109,7 @@ export default function RegisterPage() {
           label="Confirm Password"
           value={form.confirm}
           onChange={set('confirm')}
-          placeholder="Repeat password"
+          placeholder="Re-enter the same password"
           autoComplete="new-password"
           error={errors.confirm}
         />

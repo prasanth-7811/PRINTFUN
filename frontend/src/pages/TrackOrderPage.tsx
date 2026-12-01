@@ -36,12 +36,12 @@ export default function TrackOrderPage() {
           className="bg-white rounded-2xl border border-zinc-100 p-5 grid sm:grid-cols-[1fr_1fr_auto] gap-3 items-end mb-6">
           <div>
             <label htmlFor="t-num" className="text-xs font-medium text-zinc-600 block mb-1">Order number</label>
-            <input id="t-num" required value={number} onChange={e => setNumber(e.target.value)} placeholder="PH-20261130-AB12CD"
+            <input id="t-num" required value={number} onChange={e => setNumber(e.target.value)} placeholder="Order number from your confirmation"
               className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
           </div>
           <div>
             <label htmlFor="t-email" className="text-xs font-medium text-zinc-600 block mb-1">Email</label>
-            <input id="t-email" required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email"
+            <input id="t-email" required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="Email used at checkout" autoComplete="email"
               className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
           </div>
           <button type="submit" disabled={isFetching && !data}

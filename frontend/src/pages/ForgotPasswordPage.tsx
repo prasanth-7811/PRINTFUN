@@ -52,9 +52,9 @@ export default function ForgotPasswordPage() {
         {error && <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl text-sm text-red-600" role="alert">{error}</div>}
         <form onSubmit={handleReset} className="space-y-4">
           <FormField id="code" label="6-digit code" type="text" value={code}
-            onChange={v => setCode(v.replace(/\D/g, '').slice(0, 6))} placeholder="123456" autoComplete="one-time-code" required />
+            onChange={v => setCode(v.replace(/\D/g, '').slice(0, 6))} placeholder="Enter the 6-digit code from your email" autoComplete="one-time-code" required />
           <PasswordField id="new-password" label="New password" value={password} onChange={setPassword} autoComplete="new-password" />
-          <PasswordField id="confirm-password" label="Confirm new password" value={confirm} onChange={setConfirm} autoComplete="new-password" placeholder="Repeat password" />
+          <PasswordField id="confirm-password" label="Confirm new password" value={confirm} onChange={setConfirm} autoComplete="new-password" placeholder="Re-enter the new password" />
           <SubmitButton loading={loading}>Reset Password</SubmitButton>
         </form>
         <button onClick={() => { setSent(false); setCodeMode(false); setCode('') }} className="block w-full text-center text-sm text-zinc-500 hover:text-black mt-4">
@@ -117,7 +117,7 @@ export default function ForgotPasswordPage() {
           type="email"
           value={email}
           onChange={setEmail}
-          placeholder="you@example.com"
+          placeholder="Enter your registered email address"
           autoComplete="email"
           required
         />
