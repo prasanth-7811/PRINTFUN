@@ -24,7 +24,7 @@ type Pt = { x: number; y: number }
 type Corner = 'tl' | 'tr' | 'bl' | 'br'
 type Gesture =
   | { kind: 'move'; id: string; grab: Pt; start: CanvasDesign }
-  | { kind: 'resize'; id: string; corner: Corner; start: CanvasDesign }
+  | { kind: 'resize'; id: string; corner: Corner; a0: number; start: CanvasDesign }
   | { kind: 'rotate'; id: string; startAngle: number; start: CanvasDesign }
   | { kind: 'pinch'; id: string; d0: number; a0: number; start: CanvasDesign }
 
@@ -52,6 +52,8 @@ export default function TshirtCanvas({
   const gesture = useRef<Gesture | null>(null)
   const pointers = useRef(new Map<number, Pt>())
   const touchMode = useRef(false)
+  const downAt = useRef<Pt | null>(null)
+  const armed = useRef(false)
   const [cursor, setCursor] = useState('default')
 
   const shown = live ? designs.map(d => (d.id === live.id ? { ...d, ...live.patch } : d)) : designs
@@ -204,12 +206,53 @@ export default function TshirtCanvas({
     return null
   }
 
-  const aspectOf = (d: CanvasDesign) =>
-    d.type === 'image' && d.originalWidth && d.originalHeight ? d.originalWidth / d.originalHeight : d.width / d.height
+  /** Position of a point along the dragged corner's diagonal (0 = centre, 1 = the corner itself). */
+  const alongDiagonal = (p: Pt, s: CanvasDesign, corner: Corner) => {
+    const l = toLocal(p, s)
+    const { sx, sy } = cornerSign(corner)
+    return (l.x * sx * s.width / 2 + l.y * sy * s.height / 2) / ((s.width / 2) ** 2 + (s.height / 2) ** 2)
+  }
 
-  /** Scale a design about its centre (keeping aspect), keep it in the area; text font follows. */
+  /**
+   * Scale by `r` while the corner opposite the dragged one stays exactly where it is
+   * (keeps the box's own aspect, so nothing jumps). Growth stops at the print-area edge
+   * instead of pushing the design somewhere else.
+   */
+  const anchoredResize = (s: CanvasDesign, corner: Corner, r: number): Partial<CanvasDesign> => {
+    const { sx, sy } = cornerSign(corner)
+    const t = (s.rotation * Math.PI) / 180, cos = Math.cos(t), sin = Math.sin(t)
+    const cx0 = s.x + s.width / 2, cy0 = s.y + s.height / 2
+    const lx = -sx * s.width / 2, ly = -sy * s.height / 2
+    const ax = cx0 + lx * cos - ly * sin, ay = cy0 + lx * sin + ly * cos   // fixed (opposite) corner
+    const boxAt = (k: number) => {
+      const w = s.width * k, h = s.height * k
+      const ox = sx * w / 2, oy = sy * h / 2
+      const cx = ax + ox * cos - oy * sin, cy = ay + ox * sin + oy * cos
+      return { x: cx - w / 2, y: cy - h / 2, width: w, height: h }
+    }
+    const eps = 0.01
+    const inside = (b: { x: number; y: number; width: number; height: number }) =>
+      b.x >= area.x - eps && b.y >= area.y - eps &&
+      b.x + b.width <= area.x + area.width + eps && b.y + b.height <= area.y + area.height + eps
+    const minR = (12 * unitsPerPx()) / Math.min(s.width, s.height)
+    let k = Math.max(minR, r)
+    if (!inside(boxAt(k))) {
+      if (inside(boxAt(1)) && k > 1) {
+        let lo = 1, hi = k                     // largest size that still fits, anchor unchanged
+        for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (inside(boxAt(mid))) lo = mid; else hi = mid }
+        k = lo
+      }
+    }
+    const box = inside(boxAt(k)) ? boxAt(k) : clampDesignToArea(area, boxAt(k))
+    return {
+      ...box,
+      ...(s.type === 'text' ? { fontSize: (s.fontSize || 24) * (box.width / s.width) } : {}),
+    }
+  }
+
+  /** Scale a design about its centre (keeping its aspect), keep it in the area; text font follows. */
   const scaled = (s: CanvasDesign, width: number, rotation = s.rotation): Partial<CanvasDesign> => {
-    const aspect = aspectOf(s)
+    const aspect = s.width / s.height
     let w = Math.max(12 * unitsPerPx(), width), h = w / aspect
     const fit = Math.min(1, area.width / w, area.height / h)
     w *= fit; h *= fit
@@ -257,8 +300,11 @@ export default function TshirtCanvas({
     } else if (hit.part === 'body') {
       gesture.current = { kind: 'move', id: d.id, grab: { x: p.x - d.x, y: p.y - d.y }, start: d }
     } else {
-      gesture.current = { kind: 'resize', id: d.id, corner: hit.part, start: d }
+      const a0 = alongDiagonal(p, d, hit.part)
+      gesture.current = { kind: 'resize', id: d.id, corner: hit.part, a0: a0 > 0.2 ? a0 : 1, start: d }
     }
+    downAt.current = p
+    armed.current = false
   }
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -273,6 +319,12 @@ export default function TshirtCanvas({
       }
       return
     }
+    // A click (or a finger that only wobbles) must not move or resize anything.
+    if (g.kind !== 'pinch' && !armed.current) {
+      const dz = (touchMode.current ? 6 : 3) * unitsPerPx()
+      if (downAt.current && Math.hypot(p.x - downAt.current.x, p.y - downAt.current.y) < dz) return
+      armed.current = true
+    }
     const s = g.start
     if (g.kind === 'move') {
       let x = p.x - g.grab.x, y = p.y - g.grab.y
@@ -286,13 +338,11 @@ export default function TshirtCanvas({
       if (v !== guides.v || h !== guides.h) setGuides({ v, h })
       setLive({ id: g.id, patch: clampDesignToArea(area, { x, y, width: s.width, height: s.height }) })
     } else if (g.kind === 'resize') {
-      // Distance from centre along the dragged corner's diagonal → new size.
-      const l = toLocal(p, s)
-      const { sx, sy } = cornerSign(g.corner)
-      const aspect = aspectOf(s)
-      const along = (l.x * sx * s.width / 2 + l.y * sy * s.height / 2) / Math.hypot(s.width / 2, s.height / 2)
-      const half = Math.max(0, along) / Math.hypot(1, 1 / aspect)
-      setLive({ id: g.id, patch: scaled(s, half * 2) })
+      // Relative to where the handle was grabbed, so the size never jumps on the first move.
+      // Measured from the fixed corner, so 1 = unchanged, 0 = collapsed onto the anchor.
+      const along = alongDiagonal(p, s, g.corner)
+      const r = (along + 1) / (g.a0 + 1)
+      setLive({ id: g.id, patch: anchoredResize(s, g.corner, r) })
     } else if (g.kind === 'rotate') {
       const c = { x: s.x + s.width / 2, y: s.y + s.height / 2 }
       const a = (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI
