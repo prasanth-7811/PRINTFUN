@@ -231,7 +231,7 @@ export default function DesignStudioPage() {
     const prev = history[historyIdx - 1]
     setFrontDesigns(prev.front); setBackDesigns(prev.back)
     setHistoryIdx(i => i - 1)
-    setSelectedId(null)
+    setSelectedId(id => (prev.front.concat(prev.back).some(d => d.id === id) ? id : null))
   }
 
   const redo = () => {
@@ -239,7 +239,7 @@ export default function DesignStudioPage() {
     const next = history[historyIdx + 1]
     setFrontDesigns(next.front); setBackDesigns(next.back)
     setHistoryIdx(i => i + 1)
-    setSelectedId(null)
+    setSelectedId(id => (next.front.concat(next.back).some(d => d.id === id) ? id : null))
   }
 
   const updateDesign = (id: string, updates: Partial<CanvasDesign>) => {
@@ -263,8 +263,20 @@ export default function DesignStudioPage() {
     }))
   }
 
+  // Rotation slider / quick-angle buttons in the side panel.
   const rotateDesign = (id: string, rotation: number) => {
     updateDesign(id, { rotation })
+  }
+
+  // A finished canvas gesture (move/resize/rotate/pinch/nudge): apply it and record
+  // one undo step with the resulting lists.
+  const commitDesign = (id: string, patch: Partial<CanvasDesign>) => {
+    const apply = (list: CanvasDesign[]) => list.map(d => (d.id === id ? { ...d, ...patch } : d))
+    const nextF = view === 'front' ? apply(frontDesigns) : frontDesigns
+    const nextB = view === 'back' ? apply(backDesigns) : backDesigns
+    setFrontDesigns(nextF)
+    setBackDesigns(nextB)
+    pushHistory(nextF, nextB)
   }
 
   const deleteSelected = () => {
@@ -673,14 +685,8 @@ export default function DesignStudioPage() {
                 tshirtColour={colour.hex}
                 view={view}
                 onSelect={setSelectedId}
-                onUpdate={updateDesign}
-                onRotate={rotateDesign}
-                onResizeEnd={() =>
-                  pushHistory(
-                    view === 'front' ? frontDesigns : backDesigns,
-                    view === 'back' ? backDesigns : frontDesigns,
-                  )
-                }
+                onCommit={commitDesign}
+                onDelete={() => deleteSelected()}
               />
               )}
             </div>
