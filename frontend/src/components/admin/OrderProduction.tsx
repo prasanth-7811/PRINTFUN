@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Download, FileImage } from 'lucide-react'
+import { Download, FileImage, Loader2, Printer } from 'lucide-react'
 import api from '../../services/api'
 import type { Order, OrderItem, CanvasDesign } from '../../types'
 import { CURRENCY } from '../../config/brand'
 import type { StudioView } from '../../config/printArea'
+import { canExportPrintFile, renderPrintFile, saveBlob, saveUrl, sheetCm, PRINT_DPI } from '../../utils/printFile'
 
 // Designs saved before print_cm existed used a fixed 8 px per cm canvas scale.
 const LEGACY_PX_PER_CM = 8
@@ -22,11 +23,83 @@ function downloadName(order: Order, item: OrderItem, side: string, i: number) {
   return `${order.order_number}-item${item.id}-${side}-${i + 1}`
 }
 
+const sideLayers = (item: OrderItem, side: StudioView) => layers(side === 'front' ? item.front_design : item.back_design)
+const sideDims = (item: OrderItem, side: StudioView) => (side === 'front' ? item.front_dimensions : item.back_dimensions)
+const printFileName = (order: Order, item: OrderItem, side: string) => `${order.order_number}-item${item.id}-${side}-print-${PRINT_DPI}dpi.png`
+async function downloadPrintFile(order: Order, item: OrderItem, side: StudioView) {
+  const r = await renderPrintFile(sideLayers(item, side), sideDims(item, side))
+  saveBlob(r.blob, printFileName(order, item, side))
+  return r
+}
+
+/** Transparent PNG of the whole print area at real size (300 DPI), every layer placed exactly. */
+function PrintFileButton({ order, item, side }: { order: Order; item: OrderItem; side: StudioView }) {
+  const [state, setState] = useState<{ busy?: boolean; msg?: string; error?: string }>({})
+  const list = sideLayers(item, side)
+  if (!canExportPrintFile(list)) return null
+  const sheet = sheetCm(list, sideDims(item, side))
+  const run = async () => {
+    setState({ busy: true })
+    try {
+      const r = await downloadPrintFile(order, item, side)
+      setState({ msg: `${r.widthPx} × ${r.heightPx} px · ${r.widthCm} × ${r.heightCm} cm at ${r.dpi} DPI${r.missing.length ? ' · skipped ' + r.missing.join(', ') : ''}` })
+    } catch (e: any) {
+      setState({ error: e?.message || 'Could not build the print file.' })
+    }
+  }
+  return (
+    <div className="mt-2">
+      <button onClick={run} disabled={state.busy}
+        className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-zinc-900 text-white text-xs font-semibold hover:bg-zinc-700 disabled:opacity-60">
+        {state.busy ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
+        Download print file (PNG, {sheet.width} × {sheet.height} cm, {PRINT_DPI} DPI)
+      </button>
+      {state.msg && <p className="text-[11px] text-emerald-700 mt-1">Saved · {state.msg}</p>}
+      {state.error && <p className="text-[11px] text-red-600 mt-1">{state.error}</p>}
+    </div>
+  )
+}
+
+/** Download every print file and original artwork in the order, one after another. */
+function DownloadAll({ order }: { order: Order }) {
+  const [state, setState] = useState<{ busy?: boolean; msg?: string }>({})
+  const run = async () => {
+    setState({ busy: true })
+    let files = 0
+    const problems: string[] = []
+    for (const item of order.items) {
+      for (const side of ['front', 'back'] as StudioView[]) {
+        const list = sideLayers(item, side)
+        if (canExportPrintFile(list)) {
+          try { await downloadPrintFile(order, item, side); files++ } catch (e: any) { problems.push(`item ${item.id} ${side}: ${e?.message}`) }
+        }
+        for (const [i, d] of list.entries()) {
+          if (d.type === 'image' && d.src) { await saveUrl(d.src, downloadName(order, item, side, i) + '-original'); files++ }
+        }
+        await new Promise(r => setTimeout(r, 300)) // browsers throttle bursts of downloads
+      }
+    }
+    setState({ msg: `${files} file${files === 1 ? '' : 's'} downloaded${problems.length ? ' · ' + problems.join('; ') : ''}` })
+  }
+  return (
+    <div className="flex flex-col items-end">
+      <button onClick={run} disabled={state.busy}
+        className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-zinc-200 text-xs font-semibold text-zinc-900 hover:bg-zinc-50 disabled:opacity-60">
+        {state.busy ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} Download all
+      </button>
+      {state.msg && <p className="text-[11px] text-zinc-500 mt-1">{state.msg}</p>}
+    </div>
+  )
+}
+
 /** Print-ready view of every item: previews, artwork files, sizes in cm. */
 function PrintFiles({ order }: { order: Order }) {
   return (
     <div className="bg-white rounded-3xl border border-zinc-100 p-6 shadow-sm">
-      <h2 className="font-bold text-base text-zinc-900 mb-4 flex items-center gap-2"><FileImage size={16} /> Print files</h2>
+      <div className="flex items-start justify-between gap-3 mb-4">
+        <h2 className="font-bold text-base text-zinc-900 flex items-center gap-2"><FileImage size={16} /> Print files</h2>
+        <DownloadAll order={order} />
+      </div>
       <div className="space-y-6">
         {order.items.map(item => (
           <div key={item.id} className="border border-zinc-100 rounded-2xl p-4">
@@ -57,15 +130,16 @@ function PrintFiles({ order }: { order: Order }) {
                               {d.note ? ` · ${d.note}` : ''}
                             </span>
                             {d.type === 'image' && d.src && (
-                              <a href={d.src} download={downloadName(order, item, side, i)} target="_blank" rel="noreferrer"
+                              <button type="button" onClick={() => saveUrl(d.src!, downloadName(order, item, side, i) + '-original')}
                                 className="inline-flex items-center gap-1 font-semibold text-zinc-900 underline shrink-0">
-                                <Download size={12} /> File
-                              </a>
+                                <Download size={12} /> Original
+                              </button>
                             )}
                           </li>
                         ))}
                       </ul>
                     )}
+                    <PrintFileButton order={order} item={item} side={side} />
                     {list.length > 0 && dims && (
                       <p className="text-[11px] text-zinc-500 mt-1">
                         Largest print: {dims.width} × {dims.height} cm
