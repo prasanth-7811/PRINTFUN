@@ -53,7 +53,7 @@ export default function LoginPage() {
             </Link>
           </p>
           <div className="text-xs text-zinc-400">
-            Staff or Store Admin?{' '}
+            Store admin?{' '}
             <Link to="/admin/login" className="text-zinc-600 hover:text-black hover:underline font-medium">
               Admin Portal →
             </Link>

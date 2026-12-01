@@ -45,7 +45,7 @@ export default function AdminLoginPage() {
           </div>
         </div>
         <div className="bg-zinc-900 border border-zinc-800 rounded-2xl p-8 shadow-xl">
-          <h1 className="text-xl font-bold text-white mb-6">Staff Sign In</h1>
+          <h1 className="text-xl font-bold text-white mb-6">Admin Sign In</h1>
           {error && (
             <div className="mb-4 p-3 bg-red-900/30 border border-red-800 rounded-xl text-sm text-red-400">
               {error}
@@ -54,7 +54,7 @@ export default function AdminLoginPage() {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
               <label className="text-sm font-medium text-zinc-400 mb-1.5 block">
-                Admin Email or Mobile
+                Admin Email
               </label>
               <input
                 type="text"
@@ -100,7 +100,7 @@ export default function AdminLoginPage() {
               <ArrowLeft size={12} />
               Customer Login
             </Link>
-            <span className="text-zinc-600">Admin: printheavenstudio@gmail.com</span>
+
           </div>
         </div>
       </div>
