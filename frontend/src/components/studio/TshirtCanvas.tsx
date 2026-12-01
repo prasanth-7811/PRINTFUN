@@ -86,9 +86,12 @@ export default function TshirtCanvas({
 
     // Printable area
     ctx.save()
-    ctx.strokeStyle = 'rgba(99,102,241,0.75)'
-    ctx.lineWidth = 1
-    ctx.setLineDash([4, 4])
+    // Light outline on dark garments, indigo on light ones, so the boundary is always visible.
+    const n = parseInt(tshirtColour.replace('#', '').padEnd(6, '0').slice(0, 6), 16)
+    const dark = ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 128
+    ctx.strokeStyle = dark ? 'rgba(255,255,255,0.85)' : 'rgba(79,70,229,0.8)'
+    ctx.lineWidth = 1.2
+    ctx.setLineDash([5, 4])
     ctx.strokeRect(PRINT_AREA.x, PRINT_AREA.y, PRINT_AREA.width, PRINT_AREA.height)
     ctx.restore()
 
