@@ -21,6 +21,8 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
 
 /** Draw designs exactly as the 2D editor does (same coordinates and rotation). */
 async function drawDesigns(ctx: CanvasRenderingContext2D, designs: CanvasDesign[]) {
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
   for (const d of designs) {
     ctx.save()
     ctx.translate(d.x + d.width / 2, d.y + d.height / 2)
@@ -34,7 +36,10 @@ async function drawDesigns(ctx: CanvasRenderingContext2D, designs: CanvasDesign[
       ctx.fillStyle = d.color || '#000000'
       ctx.textAlign = (d.textAlign as CanvasTextAlign) || 'center'
       ;(ctx as any).letterSpacing = `${d.letterSpacing || 0}px`
-      ctx.fillText(d.text, 0, (d.fontSize || 24) / 3)
+      // Align inside the text box and centre vertically, so the printed text sits exactly in its box.
+      ctx.textBaseline = 'middle'
+      const tx = d.textAlign === 'left' ? -d.width / 2 + 4 : d.textAlign === 'right' ? d.width / 2 - 4 : 0
+      ctx.fillText(d.text, tx, 0)
     }
     ctx.restore()
   }
@@ -45,7 +50,7 @@ async function drawDesigns(ctx: CanvasRenderingContext2D, designs: CanvasDesign[
  * The texture is ~1024 px wide whatever the garment, so artwork stays sharp.
  */
 export async function renderPrintArea(
-  designs: CanvasDesign[], area: Rect, showBoundary = false,
+  designs: CanvasDesign[], area: Rect, showBoundary = false, boundaryColor = 'rgba(79,70,229,0.85)',
 ): Promise<HTMLCanvasElement> {
   const scale = 1024 / area.width
   const canvas = document.createElement('canvas')
@@ -62,7 +67,7 @@ export async function renderPrintArea(
   if (showBoundary) {
     ctx.setLineDash([6 / scale * 4, 5 / scale * 4])
     ctx.lineWidth = 6 / scale
-    ctx.strokeStyle = 'rgba(99,102,241,0.85)'
+    ctx.strokeStyle = boundaryColor
     ctx.strokeRect(area.x + 1 / scale, area.y + 1 / scale, area.width - 2 / scale, area.height - 2 / scale)
   }
   return canvas

@@ -42,11 +42,11 @@ const VIEW_POS: Record<CameraView, THREE.Vector3> = {
 }
 
 /** Live CanvasTexture of one side's print area, re-rendered on every change. */
-function usePrintTexture(designs: CanvasDesign[], area: Rect, showBoundary: boolean) {
+function usePrintTexture(designs: CanvasDesign[], area: Rect, showBoundary: boolean, darkGarment: boolean) {
   const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null)
   useEffect(() => {
     let alive = true
-    renderPrintArea(designs, area, showBoundary).then(canvas => {
+    renderPrintArea(designs, area, showBoundary, darkGarment ? 'rgba(255,255,255,0.8)' : 'rgba(79,70,229,0.85)').then(canvas => {
       if (!alive) return
       const t = new THREE.CanvasTexture(canvas)
       t.colorSpace = THREE.SRGBColorSpace
@@ -54,7 +54,7 @@ function usePrintTexture(designs: CanvasDesign[], area: Rect, showBoundary: bool
       setTexture(prev => { prev?.dispose(); return t })
     })
     return () => { alive = false }
-  }, [designs, area, showBoundary])
+  }, [designs, area, showBoundary, darkGarment])
   return texture
 }
 
@@ -81,7 +81,8 @@ function Garment({ spec, colourHex, frontTex, backTex, front, back }: {
     color: new THREE.Color(colourHex), roughness: fabric === 'fleece' ? 0.95 : 0.88,
     roughnessMap: rough, normalMap: normal,
     normalScale: new THREE.Vector2(fabric === 'pique' ? 0.55 : 0.35, fabric === 'pique' ? 0.55 : 0.35),
-    sheen: 0.6, sheenRoughness: 0.85, sheenColor: new THREE.Color('#ffffff'),
+    // Sheen tinted to the garment colour: a white sheen washed dark fabrics out to grey.
+    sheen: 0.4, sheenRoughness: 0.8, sheenColor: new THREE.Color(colourHex).lerp(new THREE.Color('#ffffff'), 0.4),
     side: THREE.DoubleSide,
   }), [colourHex, fabric, normal, rough])
   const ribMaterial = useMemo(() => {
@@ -106,14 +107,14 @@ function Garment({ spec, colourHex, frontTex, backTex, front, back }: {
       <mesh geometry={body.geometry} material={material} castShadow receiveShadow>
         {frontTex && (
           <Decal position={front.position} rotation={front.rotation} scale={front.scale}>
-            <meshStandardMaterial map={frontTex} transparent polygonOffset polygonOffsetFactor={-4}
-              roughness={0.7} depthWrite={false} />
+            <meshStandardMaterial map={frontTex} transparent alphaTest={0.02} polygonOffset polygonOffsetFactor={-4}
+              roughness={0.85} metalness={0} depthWrite={false} />
           </Decal>
         )}
         {backTex && (
           <Decal position={back.position} rotation={back.rotation} scale={back.scale}>
-            <meshStandardMaterial map={backTex} transparent polygonOffset polygonOffsetFactor={-4}
-              roughness={0.7} depthWrite={false} />
+            <meshStandardMaterial map={backTex} transparent alphaTest={0.02} polygonOffset polygonOffsetFactor={-4}
+              roughness={0.85} metalness={0} depthWrite={false} />
           </Decal>
         )}
       </mesh>
@@ -252,8 +253,9 @@ const Studio3D = forwardRef<Studio3DHandle, Props>(function Studio3D(
   const k = printSpec.kids ? printSpec.chest / 52 : 1
   const front = useMemo(() => printPlacement(spec, 'front', areaCm(printSpec, 'front', frontZone), CM_PER_UNIT * k), [spec, printSpec, frontZone, k])
   const back = useMemo(() => printPlacement(spec, 'back', areaCm(printSpec, 'back', 'full'), CM_PER_UNIT * k), [spec, printSpec, k])
-  const frontTex = usePrintTexture(frontDesigns, frontArea, showBoundary)
-  const backTex = usePrintTexture(backDesigns, backArea, showBoundary)
+  const dark = useMemo(() => { const c = new THREE.Color(colourHex); return c.r * 0.299 + c.g * 0.587 + c.b * 0.114 < 0.5 }, [colourHex])
+  const frontTex = usePrintTexture(frontDesigns, frontArea, showBoundary, dark)
+  const backTex = usePrintTexture(backDesigns, backArea, showBoundary, dark)
   const controlsRef = useRef<any>(null)
   const desired = useRef<THREE.Vector3 | null>(null)
   const snapRef = useRef<((v: 'front' | 'back') => Promise<string>) | null>(null)
@@ -269,13 +271,20 @@ const Studio3D = forwardRef<Studio3DHandle, Props>(function Studio3D(
   return (
     <Canvas shadows dpr={[1, 2]} gl={{ preserveDrawingBuffer: true, antialias: true }}
       camera={{ position: VIEW_POS[initialView].toArray(), fov: 32, near: 0.1, far: 100 }}
-      onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.setClearColor('#f4f4f5') }}>
-      <hemisphereLight args={['#ffffff', '#d4d4d8', 0.9]} />
-      <directionalLight position={[4, 7, 6]} intensity={1.6} castShadow
+      onCreated={({ gl }) => {
+        // Neutral tone mapping keeps garment and print colours close to the real
+        // swatch (ACES shifted hues and lifted blacks to grey).
+        gl.toneMapping = THREE.NeutralToneMapping
+        gl.outputColorSpace = THREE.SRGBColorSpace
+        gl.setClearColor('#f4f4f5')
+      }}>
+      <hemisphereLight args={['#ffffff', '#d4d4d8', 0.7]} />
+      <directionalLight position={[4, 7, 6]} intensity={1.35} castShadow
         shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-0.0004} />
-      <directionalLight position={[-5, 4, -6]} intensity={1.25} />
+      <directionalLight position={[-5, 4, -6]} intensity={1.05} />
       <directionalLight position={[5, 3, -5]} intensity={0.5} />
       <directionalLight position={[0, 2, 8]} intensity={0.35} />
+      <directionalLight position={[-6, 5, 3]} intensity={0.45} />
       <group scale={k}>
         <Garment spec={spec} colourHex={colourHex} frontTex={frontTex} backTex={backTex} front={front} back={back} />
       </group>

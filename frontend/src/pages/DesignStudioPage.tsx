@@ -24,6 +24,15 @@ import {
   fitDesignToArea, clampDesignToArea, refitDesigns, designCm,
 } from '../config/printArea'
 
+/** Full-resolution version of a library image (Unsplash URLs carry a width parameter). */
+function hiResImage(src: string) {
+  return /images\.unsplash\.com/.test(src) ? src.replace(/([?&])w=\d+/, '$1w=2000').replace(/([?&])q=\d+/, '$1q=90') : src
+}
+function isDarkHex(hex: string) {
+  const n = parseInt(hex.replace('#', '').padEnd(6, '0').slice(0, 6), 16)
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 128
+}
+
 const FALLBACK_COLOURS = [
   { name: 'Black', hex: '#1a1a1a' },
   { name: 'White', hex: '#f5f5f5' },
@@ -64,6 +73,7 @@ export default function DesignStudioPage() {
   const [historyIdx, setHistoryIdx] = useState(-1)
   const [activeTab, setActiveTab] = useState<'upload' | 'library' | 'text'>('upload')
   const [textInput, setTextInput] = useState('Your Text')
+  const textColorTouched = useRef(false)
   const [textFont, setTextFont] = useState('Inter')
   const [textSize, setTextSize] = useState(32)
   const [textColor, setTextColor] = useState('#000000')
@@ -196,17 +206,18 @@ export default function DesignStudioPage() {
     if (designImage) {
       const img = new Image()
       img.crossOrigin = 'anonymous'
+      img.crossOrigin = 'anonymous'
       img.onload = () => {
         const fit = fitDesignToArea(areaRect(garmentLayout(garmentSpec(null)), 'front', 'full'), img.naturalWidth, img.naturalHeight)
         const d: CanvasDesign = {
-          id: nanoid(), type: 'image', src: designImage,
+          id: nanoid(), type: 'image', src: hiResImage(designImage),
           x: fit.x, y: fit.y, width: fit.width, height: fit.height, rotation: 0,
           originalWidth: img.naturalWidth, originalHeight: img.naturalHeight,
         }
         setFrontDesigns([d])
         setSelectedId(d.id)
       }
-      img.src = designImage
+      img.src = hiResImage(designImage)
     }
   }, [])
 
@@ -232,7 +243,24 @@ export default function DesignStudioPage() {
   }
 
   const updateDesign = (id: string, updates: Partial<CanvasDesign>) => {
-    setDesigns(prev => prev.map(d => d.id === id ? { ...d, ...updates } : d))
+    setDesigns(prev => prev.map(d => {
+      if (d.id !== id) return d
+      const next = { ...d, ...updates }
+      // Text: when the wording, font, size or spacing changes, resize the box to the
+      // real text (keeping its centre) so what's shown — and printed — fits the box.
+      const textChanged = ['text', 'fontSize', 'fontFamily', 'fontWeight', 'letterSpacing'].some(k => k in updates)
+      if (next.type === 'text' && next.text && textChanged) {
+        const m = document.createElement('canvas').getContext('2d')!
+        m.font = `${next.fontWeight || 'normal'} ${next.fontSize || 24}px ${next.fontFamily || 'Inter, sans-serif'}`
+        const w = m.measureText(next.text).width + (next.letterSpacing || 0) * next.text.length + 8
+        const h = (next.fontSize || 24) * 1.3
+        const cx = d.x + d.width / 2, cy = d.y + d.height / 2
+        const box = clampDesignToArea(activeArea, { x: cx - w / 2, y: cy - h / 2, width: w, height: h })
+        // If it had to shrink to fit the print area, shrink the font to match.
+        return { ...next, ...box, fontSize: (next.fontSize || 24) * (box.width / w) }
+      }
+      return next
+    }))
   }
 
   const rotateDesign = (id: string, rotation: number) => {
@@ -255,6 +283,19 @@ export default function DesignStudioPage() {
     pushHistory(view === 'front' ? next : frontDesigns, view === 'back' ? next : backDesigns)
   }
 
+  // Library graphics: load the full-resolution file and use its real width/height
+  // (the thumbnail is tiny and not always square — using it distorted and blurred prints).
+  const [libraryLoading, setLibraryLoading] = useState<string | null>(null)
+  const addLibraryImage = (thumb: string) => {
+    const full = hiResImage(thumb)
+    setLibraryLoading(thumb)
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => { setLibraryLoading(null); handleUpload(new File([], ''), full, img.naturalWidth, img.naturalHeight) }
+    img.onerror = () => { setLibraryLoading(null); alert('Could not load that design. Please try another.') }
+    img.src = full
+  }
+
   const handleUpload = (_file: File, dataUrl: string, w: number, h: number) => {
     const fit = fitDesignToArea(activeArea, w, h)
     const d: CanvasDesign = {
@@ -269,6 +310,8 @@ export default function DesignStudioPage() {
 
   const addText = () => {
     if (!textInput.trim()) return
+    // Default black text on a dark garment is invisible: use white unless the customer chose a colour.
+    const fill = !textColorTouched.current && isDarkHex(colour.hex) ? '#ffffff' : textColor
     // Measure the text so its box (and the print size shown) matches what prints.
     const m = document.createElement('canvas').getContext('2d')!
     m.font = `${textWeight} ${textSize}px ${textFont}`
@@ -279,7 +322,7 @@ export default function DesignStudioPage() {
     })
     const d: CanvasDesign = {
       id: nanoid(), type: 'text', text: textInput, ...box, rotation: 0,
-      fontSize: textSize * (box.width / width), fontFamily: textFont, fontWeight: textWeight, color: textColor, textAlign, letterSpacing,
+      fontSize: textSize * (box.width / width), fontFamily: textFont, fontWeight: textWeight, color: fill, textAlign, letterSpacing,
     }
     const next = [...designs, d]
     setDesigns(next); setSelectedId(d.id)
@@ -449,9 +492,11 @@ export default function DesignStudioPage() {
                     'https://images.unsplash.com/photo-1546519638-68e109498ffc?w=200&q=80',
                     'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=200&q=80',
                   ].map((src, i) => (
-                    <button key={i} onClick={() => handleUpload(new File([], ''), src, 800, 800)}
-                      className="aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-black transition-colors">
-                      <img src={src} alt="" className="w-full h-full object-cover" />
+                    <button key={i} onClick={() => addLibraryImage(src)} disabled={libraryLoading === src}
+                      aria-label={`Add library design ${i + 1}`}
+                      className="relative aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-black transition-colors bg-zinc-50">
+                      <img src={src} alt="" loading="lazy" className="w-full h-full object-contain" />
+                      {libraryLoading === src && <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs font-semibold">Adding…</span>}
                     </button>
                   ))}
                 </div>
@@ -473,7 +518,7 @@ export default function DesignStudioPage() {
                     </div>
                     <div>
                       <label className="text-xs text-zinc-400 mb-1 block">Color</label>
-                      <input type="color" value={textColor} onChange={e => setTextColor(e.target.value)}
+                      <input type="color" value={textColor} onChange={e => { textColorTouched.current = true; setTextColor(e.target.value) }}
                         className="w-10 h-10 rounded-xl border border-zinc-200 cursor-pointer" />
                     </div>
                   </div>

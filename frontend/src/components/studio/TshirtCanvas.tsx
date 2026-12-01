@@ -81,6 +81,8 @@ export default function TshirtCanvas({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
     // Garment drawn to real proportions (same measurements as the print areas)
     drawGarment(ctx, layout, view, tshirtColour)
 
@@ -125,7 +127,10 @@ export default function TshirtCanvas({
         ctx.fillStyle = d.color || '#000000'
         ctx.textAlign = (d.textAlign as CanvasTextAlign) || 'center'
         ctx.letterSpacing = `${d.letterSpacing || 0}px`
-        ctx.fillText(d.text, 0, (d.fontSize || 24) / 3)
+        // Align inside the text box and centre vertically, so the printed text sits exactly in its box.
+        ctx.textBaseline = 'middle'
+        const tx = d.textAlign === 'left' ? -d.width / 2 + 4 : d.textAlign === 'right' ? d.width / 2 - 4 : 0
+        ctx.fillText(d.text, tx, 0)
       }
 
       // Selection handles
