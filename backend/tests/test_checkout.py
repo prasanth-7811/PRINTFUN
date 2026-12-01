@@ -254,7 +254,7 @@ def test_webhook_requires_signature_and_is_idempotent(client, catalog, customer,
 def test_notification_failure_never_fails_the_order(client, catalog, customer):
     add(client, customer, catalog['adult'], {'M': 1})
     with mock.patch('app.services.notify.send_email', side_effect=RuntimeError('boom')), \
-         mock.patch('app.services.notify.whatsapp.send_new_order_alert', side_effect=UnicodeEncodeError('cp1252', '₹', 0, 1, 'x')):
+         mock.patch('app.services.notify.whatsapp.send_admin', side_effect=UnicodeEncodeError('cp1252', '₹', 0, 1, 'x')):
         r = client.post('/api/orders', headers=customer, json={'address': ADDRESS})
     assert r.status_code == 201
     assert Order.query.count() == 1

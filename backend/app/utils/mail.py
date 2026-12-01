@@ -164,7 +164,10 @@ def _button(url, label):
             f'{label}</a>')
 
 
-def _layout(user_name, body, note=''):
+def _layout(user_name, body, note='', footer=None):
+    footer = footer if footer is not None else (
+        'If you did not request this, you can safely ignore this email. Never share '
+        'this link with anyone — PRINTHEAVEN will never ask for your password.')
     return f'''<!DOCTYPE html>
 <html>
 <body style="margin:0;padding:0;background:#f4f4f5;font-family:Inter,Helvetica,Arial,sans-serif;">
@@ -184,8 +187,7 @@ def _layout(user_name, body, note=''):
           {body}
           {note}
           <p style="margin:24px 0 0;font-size:12px;color:#a1a1aa;line-height:1.6;">
-            If you did not request this, you can safely ignore this email. Never share
-            this link with anyone — PRINTHEAVEN will never ask for your password.
+            {footer}
           </p>
         </td></tr>
         <tr><td style="background:#fafafa;padding:16px 32px;border-top:1px solid #e4e4e7;">

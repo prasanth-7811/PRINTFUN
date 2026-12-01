@@ -1,48 +1,119 @@
-"""WhatsApp delivery for order notifications to the store owner.
+"""WhatsApp delivery for order notifications (store owner + customers).
 
-Provider selection (first configured wins):
-  1. Twilio WhatsApp  (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_WHATSAPP_FROM)
-  2. Meta Cloud API   (WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID)
+Providers
+---------
+Business API (customers and admin), first configured wins:
+  1. Meta WhatsApp Cloud API  WHATSAPP_TOKEN + WHATSAPP_PHONE_NUMBER_ID
+  2. Twilio WhatsApp          TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_WHATSAPP_FROM
 
-With no provider configured the message is written to stdout so the flow stays
-testable locally without a live WhatsApp sender. Mirrors sms.py / mail.py.
+Admin-only, free (no business account needed):
+  3. CallMeBot                CALLMEBOT_APIKEY  (one key per admin number, see below)
+     The store owner sends "I allow callmebot to send me messages" to the
+     CallMeBot number once and receives an API key for their own WhatsApp.
+     If several admin numbers are set, give keys in the same order,
+     comma-separated: CALLMEBOT_APIKEY=key1,key2
 
-NOTE ON DELIVERY: WhatsApp only allows *business-initiated* freeform messages
-inside a 24-hour window that opens when the recipient last messaged you.
-Outside that window you must send a pre-approved template:
-  - Twilio: set TWILIO_WHATSAPP_CONTENT_SID to an approved Content template.
-  - Meta:   set WHATSAPP_TEMPLATE_NAME (+ WHATSAPP_TEMPLATE_LANG) to a template.
-For quick testing, join the Twilio WhatsApp sandbox from the alert number
-(send "join <code>" to the sandbox number) and freeform messages will arrive.
+Templates
+---------
+WhatsApp only delivers free-form business messages inside the 24-hour window
+after the recipient last messaged you. Order alerts are business-initiated, so
+in production they must use approved *Utility* templates:
+
+  Meta:   WHATSAPP_USE_TEMPLATES=1 and create these templates (language
+          WHATSAPP_TEMPLATE_LANG, default en). Names can be overridden with
+          WHATSAPP_TEMPLATE_<KEY>, e.g. WHATSAPP_TEMPLATE_ORDER_UPDATE=my_name.
+  Twilio: TWILIO_CONTENT_SID_<KEY> = the approved Content SID for each key.
+
+  key              default name       body variables
+  ORDER_PLACED     order_placed       {{1}} name  {{2}} order no.  {{3}} total  {{4}} link
+  ORDER_UPDATE     order_update       {{1}} name  {{2}} order no.  {{3}} status  {{4}} details  {{5}} link
+  ADMIN_NEW_ORDER  admin_new_order    {{1}} order no.  {{2}} customer  {{3}} phone  {{4}} items  {{5}} total  {{6}} payment
+  ADMIN_ALERT      admin_alert        {{1}} message
+
+With no provider configured, messages are printed to stdout ('dev') so local
+flows stay testable; nothing is delivered.
 """
 import os
+import re
+
+TEMPLATES = {
+    'ORDER_PLACED': 'order_placed',
+    'ORDER_UPDATE': 'order_update',
+    'ADMIN_NEW_ORDER': 'admin_new_order',
+    'ADMIN_ALERT': 'admin_alert',
+}
 
 
 class WhatsAppError(Exception):
     pass
 
 
-# Store-owner WhatsApp number that receives order alerts. Kept here so every
-# notification path resolves through one place; the value mirrors the
-# ORDER_ALERT_PHONE env var documented in .env.example.
+# Store-owner number(s) that receive order alerts (ORDER_ALERT_PHONE, comma-separated).
 DEFAULT_ALERT_PHONE = '+919600650612'
 
 
-def get_alert_phone():
-    """Resolve the store-owner alert number from the environment.
-
-    Returns None only when ORDER_ALERT_PHONE is explicitly blank, which lets an
-    operator disable alerts without editing code.
-    """
+def get_alert_phones():
     value = os.environ.get('ORDER_ALERT_PHONE')
     if value is None:
-        return DEFAULT_ALERT_PHONE
-    return value.strip() or None
+        value = DEFAULT_ALERT_PHONE
+    return [p for p in (normalise_phone(v) for v in value.split(',')) if p]
+
+
+def get_alert_phone():
+    phones = get_alert_phones()
+    return phones[0] if phones else None
+
+
+def normalise_phone(number):
+    """Return +<E.164> for WhatsApp. Bare 10-digit Indian mobiles get +91."""
+    if not number:
+        return None
+    raw = str(number).replace('whatsapp:', '').strip()
+    digits = re.sub(r'\D', '', raw)
+    if not digits:
+        return None
+    if raw.startswith('+'):
+        return '+' + digits
+    if len(digits) == 10 and digits[0] in '6789':
+        return '+91' + digits
+    if len(digits) == 11 and digits.startswith('0'):
+        return '+91' + digits[1:]
+    if len(digits) == 12 and digits.startswith('91'):
+        return '+' + digits
+    return '+' + digits
+
+
+def business_provider():
+    if os.environ.get('WHATSAPP_TOKEN') and os.environ.get('WHATSAPP_PHONE_NUMBER_ID'):
+        return 'meta'
+    if (os.environ.get('TWILIO_ACCOUNT_SID') and os.environ.get('TWILIO_AUTH_TOKEN')
+            and os.environ.get('TWILIO_WHATSAPP_FROM')):
+        return 'twilio'
+    return None
+
+
+def callmebot_keys():
+    return [k.strip() for k in (os.environ.get('CALLMEBOT_APIKEY') or '').split(',') if k.strip()]
+
+
+def status():
+    """What is configured (booleans and names only, never secrets)."""
+    return {
+        'business_provider': business_provider(),
+        'templates': bool(os.environ.get('WHATSAPP_USE_TEMPLATES')) if business_provider() == 'meta'
+                     else any(os.environ.get(f'TWILIO_CONTENT_SID_{k}') for k in TEMPLATES),
+        'callmebot': bool(callmebot_keys()),
+        'admin_numbers': [p[:-4].replace(p[3:-4], '•' * len(p[3:-4])) + p[-4:] for p in get_alert_phones()],
+    }
+
+
+def _param(value, limit=900):
+    """Template variables may not contain newlines, tabs or 4+ spaces."""
+    text = re.sub(r'\s+', ' ', str(value if value not in (None, '') else '-')).strip()
+    return text[:limit] or '-'
 
 
 def _dev_print(to_phone, body):
-    # Encode against the active stdout so an emoji in the body can't raise a
-    # UnicodeEncodeError on a non-UTF-8 console (e.g. Windows cp1252).
     import sys
     text = f'\n[WhatsApp:dev] To: {to_phone}\n[WhatsApp:dev] {body}\n'
     enc = getattr(sys.stdout, 'encoding', None) or 'utf-8'
@@ -50,222 +121,101 @@ def _dev_print(to_phone, body):
     sys.stdout.flush()
 
 
-def _wa(number):
-    """Normalise to Twilio's `whatsapp:+<E164>` recipient form."""
-    number = number.strip()
-    if number.startswith('whatsapp:'):
-        return number
-    return f'whatsapp:{number}'
-
-
-def _send_twilio(to_phone, body):
-    from twilio.rest import Client
-    client = Client(os.environ['TWILIO_ACCOUNT_SID'], os.environ['TWILIO_AUTH_TOKEN'])
-    from_number = _wa(os.environ['TWILIO_WHATSAPP_FROM'])
-    content_sid = os.environ.get('TWILIO_WHATSAPP_CONTENT_SID')
-    if content_sid:
-        # Approved template path (required outside the 24h session window).
-        # content_variables must be a JSON string like {"1": "value", ...}.
-        message = client.messages.create(
-            from_=from_number, to=_wa(to_phone),
-            content_sid=content_sid,
-            content_variables=os.environ.get('TWILIO_WHATSAPP_CONTENT_VARS', '{}'),
-        )
-    else:
-        message = client.messages.create(from_=from_number, to=_wa(to_phone), body=body)
-    if getattr(message, 'error_code', None):
-        raise WhatsAppError(f'Twilio reported error {message.error_code}: '
-                            f'{getattr(message, "error_message", "")}')
-    return message.sid
-
-
-def _send_meta(to_phone, body):
-    """Meta WhatsApp Cloud API (graph.facebook.com)."""
+def _send_meta(to_phone, body, key=None, params=None):
     import requests
-    token = os.environ['WHATSAPP_TOKEN']
-    phone_number_id = os.environ['WHATSAPP_PHONE_NUMBER_ID']
-    to = to_phone.replace('whatsapp:', '').lstrip('+')  # digits only, E.164 sans '+'
-    template_name = os.environ.get('WHATSAPP_TEMPLATE_NAME')
-    if template_name:
-        # Approved template (required outside the 24h session window).
+    to = to_phone.lstrip('+')
+    if key and params is not None and os.environ.get('WHATSAPP_USE_TEMPLATES'):
         payload = {
-            'messaging_product': 'whatsapp',
-            'to': to,
-            'type': 'template',
+            'messaging_product': 'whatsapp', 'to': to, 'type': 'template',
             'template': {
-                'name': template_name,
+                'name': os.environ.get(f'WHATSAPP_TEMPLATE_{key}') or TEMPLATES[key],
                 'language': {'code': os.environ.get('WHATSAPP_TEMPLATE_LANG', 'en')},
-                'components': [{
-                    'type': 'body',
-                    'parameters': [{'type': 'text', 'text': body}],
-                }],
+                'components': [{'type': 'body',
+                                'parameters': [{'type': 'text', 'text': _param(p)} for p in params]}],
             },
         }
     else:
-        payload = {
-            'messaging_product': 'whatsapp',
-            'to': to,
-            'type': 'text',
-            'text': {'body': body},
-        }
-    response = requests.post(
-        f'https://graph.facebook.com/v21.0/{phone_number_id}/messages',
-        json=payload,
-        headers={'Authorization': f'Bearer {token}',
-                 'Content-Type': 'application/json'},
-        timeout=30,
-    )
-    if response.status_code >= 400:
-        raise WhatsAppError(f'Meta WhatsApp API returned {response.status_code}: '
-                            f'{response.text[:200]}')
-    return f'meta:{response.status_code}'
+        payload = {'messaging_product': 'whatsapp', 'to': to, 'type': 'text',
+                   'text': {'body': body[:4000], 'preview_url': True}}
+    r = requests.post(
+        f'https://graph.facebook.com/v21.0/{os.environ["WHATSAPP_PHONE_NUMBER_ID"]}/messages',
+        json=payload, timeout=10,
+        headers={'Authorization': f'Bearer {os.environ["WHATSAPP_TOKEN"]}'})
+    if r.status_code >= 400:
+        raise WhatsAppError(f'Meta WhatsApp API {r.status_code}: {r.text[:200]}')
+    return 'meta-template' if payload['type'] == 'template' else 'meta'
 
 
-def send_whatsapp(to_phone, body):
-    """Deliver a WhatsApp message. Returns the delivery mode used.
+def _send_twilio(to_phone, body, key=None, params=None):
+    import json
+    from twilio.rest import Client
+    client = Client(os.environ['TWILIO_ACCOUNT_SID'], os.environ['TWILIO_AUTH_TOKEN'])
+    sender = os.environ['TWILIO_WHATSAPP_FROM']
+    sender = sender if sender.startswith('whatsapp:') else f'whatsapp:{sender}'
+    sid = os.environ.get(f'TWILIO_CONTENT_SID_{key}') if key else None
+    if sid and params is not None:
+        msg = client.messages.create(
+            from_=sender, to=f'whatsapp:{to_phone}', content_sid=sid,
+            content_variables=json.dumps({str(i + 1): _param(p) for i, p in enumerate(params)}))
+    else:
+        msg = client.messages.create(from_=sender, to=f'whatsapp:{to_phone}', body=body[:1600])
+    if getattr(msg, 'error_code', None):
+        raise WhatsAppError(f'Twilio error {msg.error_code}: {getattr(msg, "error_message", "")}')
+    return 'twilio-template' if sid else 'twilio'
 
-    Raises WhatsAppError when a provider is configured but delivery fails, so
-    callers that care can react; the order-alert helper below swallows it.
-    """
-    if os.environ.get('TWILIO_ACCOUNT_SID') and os.environ.get('TWILIO_WHATSAPP_FROM'):
-        try:
-            _send_twilio(to_phone, body)
-            return 'twilio'
-        except Exception as exc:
-            raise WhatsAppError(f'WhatsApp delivery failed: {exc}') from exc
 
-    if os.environ.get('WHATSAPP_TOKEN') and os.environ.get('WHATSAPP_PHONE_NUMBER_ID'):
-        try:
-            _send_meta(to_phone, body)
-            return 'meta'
-        except Exception as exc:
-            raise WhatsAppError(f'WhatsApp delivery failed: {exc}') from exc
+def _send_callmebot(to_phone, body, apikey):
+    import requests
+    r = requests.get('https://api.callmebot.com/whatsapp.php', timeout=10,
+                     params={'phone': to_phone, 'text': body[:1500], 'apikey': apikey})
+    if r.status_code >= 400 or 'APIKey is invalid' in r.text or 'ERROR' in r.text[:200].upper():
+        raise WhatsAppError(f'CallMeBot {r.status_code}: {re.sub("<[^>]+>", " ", r.text)[:160].strip()}')
+    return 'callmebot'
 
-    # Developer fallback: print to stdout, never fail the flow locally.
-    _dev_print(to_phone, body)
+
+def send_whatsapp(to_phone, body, key=None, params=None):
+    """Send to one customer number via the business provider. Raises WhatsAppError."""
+    to = normalise_phone(to_phone)
+    if not to:
+        raise WhatsAppError('No valid phone number.')
+    provider = business_provider()
+    try:
+        if provider == 'meta':
+            return _send_meta(to, body, key, params)
+        if provider == 'twilio':
+            return _send_twilio(to, body, key, params)
+    except WhatsAppError:
+        raise
+    except Exception as exc:
+        raise WhatsAppError(f'WhatsApp delivery failed: {exc}') from exc
+    _dev_print(to, body)
     return 'dev'
 
 
-def build_order_message(order_number, total, customer_name=None,
-                        customer_phone=None, item_count=None, item_lines=None,
-                        address=None, payment_method=None, notes=None):
-    """Compose a readable WhatsApp order-details message for the store owner."""
-    lines = ['🛍️ *New PRINTHEAVEN Order*', f'Order: {order_number}']
-    if customer_name:
-        lines.append(f'Customer: {customer_name}')
-    if customer_phone:
-        lines.append(f'Phone: {customer_phone}')
-    if item_count:
-        lines.append(f'Items: {item_count}')
-    if item_lines:
-        lines.append('')
-        lines.extend(f'• {line}' for line in item_lines)
-    lines.append('')
-    lines.append(f'Total: ₹{float(total):,.0f}')
-    if payment_method:
-        lines.append(f'Payment: {payment_method.upper()}')
-    if address:
-        lines.append('')
-        lines.append('Delivery:')
-        if address.get('line1'):
-            lines.append(address['line1'])
-        city_area = ', '.join(p for p in (address.get('area'), address.get('city')) if p)
-        if city_area:
-            lines.append(city_area)
-        state_pin = ' - '.join(p for p in (address.get('state'), address.get('pincode')) if p)
-        if state_pin:
-            lines.append(state_pin)
-    if notes:
-        lines.append(f'Note: {notes}')
-    return '\n'.join(lines)
+def send_admin(body, key='ADMIN_ALERT', params=None):
+    """Send to every admin number. CallMeBot (free) first when set up, else the business API.
 
-
-def send_new_order_alert(order_number, total, customer_name=None,
-                         customer_phone=None, item_count=None, item_lines=None,
-                         address=None, payment_method=None, notes=None):
-    """Notify the store owner on WhatsApp that a new order was placed.
-
-    Best-effort: swallows delivery errors and returns None on failure so a
-    notification hiccup can never roll back an order that was already committed.
-    Returns the delivery mode used on success.
+    Returns a list of '<number-suffix>: outcome' strings; never raises.
     """
-    to_phone = get_alert_phone()
-    if not to_phone:
-        return None
-    body = build_order_message(order_number, total, customer_name, customer_phone,
-                               item_count, item_lines, address, payment_method, notes)
+    outcomes = []
+    keys = callmebot_keys()
+    for i, phone in enumerate(get_alert_phones()):
+        try:
+            if keys:
+                outcome = _send_callmebot(phone, body, keys[min(i, len(keys) - 1)])
+            else:
+                outcome = send_whatsapp(phone, body, key, params if params is not None else [body])
+        except Exception as exc:
+            outcome = f'failed: {exc}'
+        outcomes.append(f'…{phone[-4:]}: {outcome}')
+    return outcomes
+
+
+def send_customer(phone, body, key, params):
+    """Send to a customer; never raises. Returns the outcome string."""
+    if not phone:
+        return 'skipped: no phone'
     try:
-        return send_whatsapp(to_phone, body)
-    except Exception as exc:  # never break the order flow
-        print(f'[WhatsApp:order-alert] failed to notify {to_phone}: {exc}')
-        return None
-
-
-def build_customer_order_message(order_number, total, customer_name=None,
-                                 item_count=None, item_lines=None):
-    """Compose the customer-facing WhatsApp order confirmation."""
-    first = customer_name.split()[0] if customer_name and customer_name.strip() else None
-    greeting = f'Hi {first}, thanks for your order!' if first else 'Thanks for your order!'
-    lines = ['✅ *Order Confirmed — PRINTHEAVEN*', greeting, '', f'Order: {order_number}']
-    if item_count:
-        lines.append(f'Items: {item_count}')
-    if item_lines:
-        lines.append('')
-        lines.extend(f'• {line}' for line in item_lines)
-    lines.append('')
-    lines.append(f'Total: ₹{float(total):,.0f}')
-    lines.append('')
-    lines.append("We'll review your design and keep you posted. 💬")
-    return '\n'.join(lines)
-
-
-def send_order_confirmation(to_phone, order_number, total, customer_name=None,
-                            item_count=None, item_lines=None):
-    """Send the customer a WhatsApp order confirmation.
-
-    Best-effort, like send_new_order_alert: never raises, so a delivery failure
-    can't affect an order that was already committed.
-    """
-    if not to_phone:
-        return None
-    body = build_customer_order_message(order_number, total, customer_name,
-                                        item_count, item_lines)
-    try:
-        return send_whatsapp(to_phone, body)
-    except Exception as exc:  # never break the order flow
-        print(f'[WhatsApp:order-confirmation] failed to notify {to_phone}: {exc}')
-        return None
-
-
-def build_status_update_message(order_number, new_status, note=None,
-                                tracking_id=None, courier=None):
-    """Compose a store-owner alert for an order status change."""
-    label = (new_status or '').replace('_', ' ').title()
-    lines = ['📦 *Order Update*', f'Order: {order_number}',
-             f'Status: {label}']
-    if courier:
-        lines.append(f'Courier: {courier}')
-    if tracking_id:
-        lines.append(f'Tracking: {tracking_id}')
-    if note:
-        lines.append(f'Note: {note}')
-    return '\n'.join(lines)
-
-
-def send_status_update_alert(order_number, new_status, note=None,
-                             tracking_id=None, courier=None):
-    """Notify the store owner that an order's status changed.
-
-    Best-effort, like the other alert helpers: a failure here must never block
-    an admin's status update.
-    """
-    to_phone = get_alert_phone()
-    if not to_phone:
-        return None
-    body = build_status_update_message(order_number, new_status, note,
-                                       tracking_id, courier)
-    try:
-        return send_whatsapp(to_phone, body)
-    except Exception as exc:  # never break the order flow
-        print(f'[WhatsApp:status-alert] failed to notify {to_phone}: {exc}')
-        return None
+        return send_whatsapp(phone, body, key, params)
+    except Exception as exc:
+        return f'failed: {exc}'

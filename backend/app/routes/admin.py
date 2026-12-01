@@ -986,7 +986,9 @@ def integrations_status():
     from flask import current_app
     from ..services import razorpay
     from ..utils.mail import email_configured
-    wa = bool(os.environ.get('TWILIO_ACCOUNT_SID') and os.environ.get('TWILIO_WHATSAPP_FROM')) or         bool(os.environ.get('WHATSAPP_TOKEN') and os.environ.get('WHATSAPP_PHONE_NUMBER_ID'))
+    from ..utils import whatsapp
+    from ..services.notify import admin_emails
+    wa = whatsapp.status()
     return jsonify({
         'payments': {**razorpay.public_config(), 'key_id': None},
         'email': {'enabled': email_configured(),
@@ -994,10 +996,15 @@ def integrations_status():
                               'brevo' if os.environ.get('BREVO_API_KEY') else
                               'smtp' if os.environ.get('SMTP_HOST') else None,
                   'from': current_app.config.get('MAIL_FROM'),
-                  'admin_notify_email': os.environ.get('ADMIN_NOTIFY_EMAIL') or current_app.config.get('SUPPORT_EMAIL')},
+                  'admin_notify_email': ', '.join(admin_emails())},
         'storage': {'enabled': bool(current_app.config.get('USE_S3')),
                     'bucket': current_app.config.get('AWS_S3_BUCKET') or None},
-        'whatsapp': {'enabled': wa, 'alert_phone': current_app.config.get('ORDER_ALERT_PHONE')},
+        'whatsapp': {'enabled': bool(wa['business_provider'] or wa['callmebot']),
+                     'customers': bool(wa['business_provider']),
+                     'admin': bool(wa['business_provider'] or wa['callmebot']),
+                     'provider': wa['business_provider'], 'templates': wa['templates'],
+                     'callmebot': wa['callmebot'],
+                     'alert_phone': ', '.join(wa['admin_numbers'])},
         'environment': 'production' if current_app.config.get('IS_PRODUCTION') else 'development',
     })
 
@@ -1017,3 +1024,28 @@ def list_payments():
         d['order_number'] = pay.order.order_number if pay.order else None
         items.append(d)
     return jsonify({'items': items, 'total': p.total, 'page': page, 'pages': p.pages})
+
+
+# ----------------------------------------------------------- notifications --
+@admin_bp.route('/notifications/status', methods=['GET'])
+@admin_required
+def notification_status():
+    """Which alert channels are live (no secrets)."""
+    from ..utils import whatsapp
+    from ..utils.mail import email_configured
+    from ..services.notify import admin_emails
+    import os
+    provider = ('resend' if os.environ.get('RESEND_API_KEY') else 'brevo' if os.environ.get('BREVO_API_KEY')
+                else 'smtp' if os.environ.get('SMTP_HOST') else None)
+    return jsonify({
+        'email': {'configured': email_configured(), 'provider': provider, 'admin_emails': admin_emails()},
+        'whatsapp': whatsapp.status(),
+    })
+
+
+@admin_bp.route('/notifications/test', methods=['POST'])
+@admin_required
+def notification_test():
+    """Send a test alert to the admin email(s) and WhatsApp number(s); report each outcome."""
+    from ..services.notify import send_test
+    return jsonify(send_test())

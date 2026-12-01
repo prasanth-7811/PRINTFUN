@@ -8,7 +8,9 @@ from ..models import Order, OrderItem, OrderStatusHistory, CartItem, Notificatio
 from ..utils.auth import admin_required, get_current_user
 from ..services.pricing import quote_cart
 from ..services import razorpay
-from ..services.notify import notify_order_placed, notify_status_change, notify_design_request
+from ..services.notify import (notify_order_placed, notify_status_change, notify_design_request,
+                               notify_customer_cancelled, notify_design_request_resolved,
+                               notify_payment_confirmed)
 from ..services import inventory
 from ..services.tracking import order_summary, order_tracking, tracking_url, KNOWN_COURIERS
 from ..models import DesignChangeRequest
@@ -227,6 +229,7 @@ def cancel_order(order_id):
                                       note=(data.get('reason') or '')[:500] or None,
                                       created_by=user_id))
     db.session.commit()
+    notify_customer_cancelled(order, (data.get('reason') or '')[:500] or None)
     return jsonify(order.to_dict())
 
 
@@ -331,6 +334,7 @@ def update_order_status(order_id):
 
     if new_status == 'cancelled' and order.status != 'cancelled':
         inventory.release(order)
+    before = (order.status, order.tracking_id, order.courier)
     order.status = new_status
     if data.get('tracking_id'):
         tid = str(data['tracking_id']).strip()
@@ -352,7 +356,9 @@ def update_order_status(order_id):
                                 message=f'Status: {new_status.replace("_", " ").title()}'
                                         + (f' — {note}' if note else '')))
     db.session.commit()
-    notify_status_change(order, new_status, note)
+    # Tell the customer when the status, courier or tracking changed, or the admin wrote a note.
+    if before != (order.status, order.tracking_id, order.courier) or note:
+        notify_status_change(order, new_status, note)
     return jsonify(order.to_dict())
 
 
@@ -370,6 +376,7 @@ def admin_record_offline_payment(order_id):
         return jsonify({'message': 'payment_status must be paid, pending, refunded or failed.'}), 400
     if status == 'paid' and not reference:
         return jsonify({'message': 'Enter the transaction reference for an offline payment.'}), 400
+    was_paid = order.payment_status == 'paid'
     order.payment_status = status
     if reference:
         order.payment_id = reference[:100]
@@ -377,6 +384,8 @@ def admin_record_offline_payment(order_id):
                                       note=f'Payment marked {status} by admin'
                                            + (f' (ref {reference[:100]})' if reference else '')))
     db.session.commit()
+    if status == 'paid' and not was_paid:
+        notify_payment_confirmed(order)
     return jsonify(order.to_dict())
 
 
@@ -456,4 +465,5 @@ def resolve_design_request(request_id):
                                 message=f'Order #{order.order_number}: your design change request was {status}.'
                                         + (f' {req.admin_response}' if req.admin_response else '')))
     db.session.commit()
+    notify_design_request_resolved(order, req)
     return jsonify(order.to_dict())

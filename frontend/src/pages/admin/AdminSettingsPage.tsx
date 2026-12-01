@@ -37,7 +37,10 @@ interface Integrations {
   payments: { enabled: boolean; mode: 'test' | 'live' | null; webhook_configured: boolean }
   email: { enabled: boolean; provider: string | null; from: string; admin_notify_email: string }
   storage: { enabled: boolean; bucket: string | null }
-  whatsapp: { enabled: boolean; alert_phone: string | null }
+  whatsapp: {
+    enabled: boolean; customers: boolean; admin: boolean; provider: 'meta' | 'twilio' | null
+    templates: boolean; callmebot: boolean; alert_phone: string | null
+  }
   environment: string
 }
 
@@ -49,6 +52,43 @@ function Status({ ok, label, detail }: { ok: boolean; label: string; detail: str
         <p className="text-sm font-semibold text-zinc-900">{label} <span className={`ml-1 text-xs font-medium ${ok ? 'text-green-600' : 'text-red-500'}`}>{ok ? 'Configured' : 'Not configured'}</span></p>
         <p className="text-xs text-zinc-500 mt-0.5">{detail}</p>
       </div>
+    </div>
+  )
+}
+
+/** Sends a real test alert to the admin email(s) and WhatsApp number(s) and shows what each provider reported. */
+function TestAlert() {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ email: string[]; whatsapp: string[] } | null>(null)
+  const [error, setError] = useState('')
+  const run = async () => {
+    setBusy(true); setError(''); setResult(null)
+    try { setResult((await api.post('/admin/notifications/test')).data) }
+    catch (err: any) { setError(err?.response?.data?.message || 'Could not send the test alert.') }
+    finally { setBusy(false) }
+  }
+  const tone = (s: string) => (/failed/i.test(s) ? 'text-red-600' : /dev/.test(s) ? 'text-amber-600' : 'text-green-700')
+  return (
+    <div className="p-4 rounded-xl border border-zinc-100 space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-sm font-semibold text-zinc-900">Test order alerts</p>
+          <p className="text-xs text-zinc-500">Sends a test message to your admin email and WhatsApp right now.</p>
+        </div>
+        <button onClick={run} disabled={busy}
+          className="shrink-0 bg-black text-white px-4 py-2 rounded-xl text-xs font-semibold hover:bg-zinc-800 disabled:opacity-50">
+          {busy ? 'Sending…' : 'Send test alert'}
+        </button>
+      </div>
+      {error && <p className="text-xs text-red-600">{error}</p>}
+      {result && (
+        <ul className="text-xs space-y-0.5" role="status">
+          {result.email.map(s => <li key={'e' + s} className={tone(s)}>Email · {s}</li>)}
+          {result.whatsapp.map(s => <li key={'w' + s} className={tone(s)}>WhatsApp · {s}</li>)}
+          {[...result.email, ...result.whatsapp].some(s => /dev/.test(s)) &&
+            <li className="text-amber-600">"dev" = no provider configured, so nothing was delivered.</li>}
+        </ul>
+      )}
     </div>
   )
 }
@@ -184,8 +224,15 @@ export default function AdminSettingsPage() {
                 detail={i.email.enabled ? `Provider: ${i.email.provider}. From: ${i.email.from}. Admin alerts to ${i.email.admin_notify_email}.` : 'Set RESEND_API_KEY and a verified MAIL_FROM address.'} />
               <Status ok={i.storage.enabled} label="Cloud file storage"
                 detail={i.storage.enabled ? `Bucket: ${i.storage.bucket}` : 'Set the AWS_S3_* variables. Until then artwork is saved inside the order record.'} />
-              <Status ok={i.whatsapp.enabled} label="WhatsApp alerts"
-                detail={i.whatsapp.enabled ? `Store alerts to ${i.whatsapp.alert_phone}` : 'Optional. Set Twilio or Meta WhatsApp credentials to enable.'} />
+              <Status ok={i.whatsapp.admin} label="WhatsApp alerts to you (admin)"
+                detail={i.whatsapp.admin
+                  ? `New orders, payments, cancellations and design-change requests go to ${i.whatsapp.alert_phone} via ${i.whatsapp.callmebot ? 'CallMeBot' : i.whatsapp.provider}.`
+                  : `Set CALLMEBOT_APIKEY (free) or WhatsApp Business API keys. Alert number: ${i.whatsapp.alert_phone || 'ORDER_ALERT_PHONE not set'}.`} />
+              <Status ok={i.whatsapp.customers} label="WhatsApp updates to customers"
+                detail={i.whatsapp.customers
+                  ? `Order received + every status change (confirmed, printing, packed, shipped, delivered…) via ${i.whatsapp.provider}${i.whatsapp.templates ? ' using approved templates' : '. Templates NOT enabled: messages only reach customers who messaged you in the last 24 h'}.`
+                  : 'Needs the WhatsApp Business API (Meta Cloud API or Twilio) with approved templates. Customers still get every update by email.'} />
+              <TestAlert />
               <p className="text-xs text-zinc-400">Environment: {i.environment}</p>
             </div>
           )
