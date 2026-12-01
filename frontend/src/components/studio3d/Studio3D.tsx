@@ -7,8 +7,9 @@ import { fabricMaps, stitchTexture, type FabricKind } from './fabric'
 import { renderPrintArea } from './printTexture'
 import {
   buildBody, buildSleeve, sleeveTransform, ringTube, band, buildPoloCollar, buildHood,
-  buildPocket, pocketSeam, printPlacement, specFor, garmentKind, bodyRadiiAt, type GarmentSpec,
+  buildPocket, pocketSeam, printPlacement, specFor, bodyRadiiAt, CM_PER_UNIT, type GarmentSpec,
 } from './garmentGeometry'
+import { areaCm, type GarmentSpec as PrintSpec, type Rect, type PrintZone } from '../../config/printArea'
 
 export type CameraView = 'front' | 'back' | 'left' | 'right'
 export interface Studio3DHandle {
@@ -19,6 +20,11 @@ export interface Studio3DHandle {
 
 interface Props {
   productType?: string | null
+  /** Real garment measurements + the exact print areas used by the 2D editor. */
+  printSpec: PrintSpec
+  frontArea: Rect
+  backArea: Rect
+  frontZone: PrintZone
   colourHex: string
   frontDesigns: CanvasDesign[]
   backDesigns: CanvasDesign[]
@@ -36,11 +42,11 @@ const VIEW_POS: Record<CameraView, THREE.Vector3> = {
 }
 
 /** Live CanvasTexture of one side's print area, re-rendered on every change. */
-function usePrintTexture(designs: CanvasDesign[], side: 'front' | 'back', showBoundary: boolean) {
+function usePrintTexture(designs: CanvasDesign[], area: Rect, showBoundary: boolean) {
   const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null)
   useEffect(() => {
     let alive = true
-    renderPrintArea(designs, side, 4, showBoundary).then(canvas => {
+    renderPrintArea(designs, area, showBoundary).then(canvas => {
       if (!alive) return
       const t = new THREE.CanvasTexture(canvas)
       t.colorSpace = THREE.SRGBColorSpace
@@ -48,13 +54,14 @@ function usePrintTexture(designs: CanvasDesign[], side: 'front' | 'back', showBo
       setTexture(prev => { prev?.dispose(); return t })
     })
     return () => { alive = false }
-  }, [designs, side, showBoundary])
+  }, [designs, area, showBoundary])
   return texture
 }
 
-function Garment({ spec, colourHex, frontTex, backTex }: {
+function Garment({ spec, colourHex, frontTex, backTex, front, back }: {
   spec: GarmentSpec; colourHex: string
   frontTex: THREE.Texture | null; backTex: THREE.Texture | null
+  front: ReturnType<typeof printPlacement>; back: ReturnType<typeof printPlacement>
 }) {
   const fabric: FabricKind = spec.kind === 'polo' ? 'pique' : spec.kind === 'hoodie' ? 'fleece' : 'jersey'
   const { normal, rough } = fabricMaps(fabric)
@@ -88,8 +95,6 @@ function Garment({ spec, colourHex, frontTex, backTex }: {
   }), [])
   useEffect(() => () => { material.dispose(); ribMaterial.dispose() }, [material, ribMaterial])
 
-  const front = printPlacement(spec, 'front')
-  const back = printPlacement(spec, 'back')
   const isHoodie = spec.kind === 'hoodie'
   const ribH = isHoodie ? 0.3 : 0.0
   const neckFrontY = spec.bodyHeight + spec.yokeRise - spec.scoop
@@ -240,11 +245,15 @@ export function webglAvailable(): boolean {
 }
 
 const Studio3D = forwardRef<Studio3DHandle, Props>(function Studio3D(
-  { productType, colourHex, frontDesigns, backDesigns, showBoundary, initialView = 'front' }, ref,
+  { printSpec, frontArea, backArea, frontZone, colourHex, frontDesigns, backDesigns, showBoundary, initialView = 'front' }, ref,
 ) {
-  const spec = useMemo(() => specFor(garmentKind(productType)), [productType])
-  const frontTex = usePrintTexture(frontDesigns, 'front', showBoundary)
-  const backTex = usePrintTexture(backDesigns, 'back', showBoundary)
+  const spec = useMemo(() => specFor(printSpec.kind), [printSpec.kind])
+  // Kids garments are modelled at true size relative to adults.
+  const k = printSpec.kids ? printSpec.chest / 52 : 1
+  const front = useMemo(() => printPlacement(spec, 'front', areaCm(printSpec, 'front', frontZone), CM_PER_UNIT * k), [spec, printSpec, frontZone, k])
+  const back = useMemo(() => printPlacement(spec, 'back', areaCm(printSpec, 'back', 'full'), CM_PER_UNIT * k), [spec, printSpec, k])
+  const frontTex = usePrintTexture(frontDesigns, frontArea, showBoundary)
+  const backTex = usePrintTexture(backDesigns, backArea, showBoundary)
   const controlsRef = useRef<any>(null)
   const desired = useRef<THREE.Vector3 | null>(null)
   const snapRef = useRef<((v: 'front' | 'back') => Promise<string>) | null>(null)
@@ -267,7 +276,9 @@ const Studio3D = forwardRef<Studio3DHandle, Props>(function Studio3D(
       <directionalLight position={[-5, 4, -6]} intensity={1.25} />
       <directionalLight position={[5, 3, -5]} intensity={0.5} />
       <directionalLight position={[0, 2, 8]} intensity={0.35} />
-      <Garment spec={spec} colourHex={colourHex} frontTex={frontTex} backTex={backTex} />
+      <group scale={k}>
+        <Garment spec={spec} colourHex={colourHex} frontTex={frontTex} backTex={backTex} front={front} back={back} />
+      </group>
       <SoftShadow />
       <OrbitControls ref={controlsRef} target={TARGET} enablePan enableDamping
         minDistance={3.5} maxDistance={16} maxPolarAngle={Math.PI * 0.85} />

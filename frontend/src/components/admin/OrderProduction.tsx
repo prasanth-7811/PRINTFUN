@@ -3,7 +3,10 @@ import { Download, FileImage } from 'lucide-react'
 import api from '../../services/api'
 import type { Order, OrderItem, CanvasDesign } from '../../types'
 import { CURRENCY } from '../../config/brand'
-import { pxToCm, type StudioView } from '../../config/printArea'
+import type { StudioView } from '../../config/printArea'
+
+// Designs saved before print_cm existed used a fixed 8 px per cm canvas scale.
+const LEGACY_PX_PER_CM = 8
 
 function layers(json?: string | null): (Partial<CanvasDesign> & { note?: string })[] {
   if (!json) return []
@@ -47,8 +50,10 @@ function PrintFiles({ order }: { order: Order }) {
                           <li key={d.id || i} className="text-xs text-zinc-600 flex items-center justify-between gap-2">
                             <span>
                               {d.type === 'text' ? `Text "${d.text}" (${d.fontFamily || 'Inter'}, ${d.color})` : `Artwork ${i + 1}`}
-                              {d.width && d.height ? ` · ${pxToCm(side, d.width).toFixed(1)} × ${pxToCm(side, d.height).toFixed(1)} cm` : ''}
-                              {d.rotation ? ` · ${Math.round(d.rotation)}°` : ''}
+                              {d.print_cm
+                                ? ` · ${d.print_cm.width} × ${d.print_cm.height} cm · ${d.print_cm.x} cm from left, ${d.print_cm.y} cm from top of print area`
+                                : d.width && d.height ? ` · ≈${(d.width / LEGACY_PX_PER_CM).toFixed(1)} × ${(d.height / LEGACY_PX_PER_CM).toFixed(1)} cm` : ''}
+                              {(d.print_cm?.rotation ?? d.rotation) ? ` · rotated ${Math.round(d.print_cm?.rotation ?? d.rotation ?? 0)}°` : ''}
                               {d.note ? ` · ${d.note}` : ''}
                             </span>
                             {d.type === 'image' && d.src && (
@@ -61,7 +66,13 @@ function PrintFiles({ order }: { order: Order }) {
                         ))}
                       </ul>
                     )}
-                    {list.length > 0 && dims && <p className="text-[11px] text-zinc-400 mt-1">Largest print: {dims.width} × {dims.height} cm</p>}
+                    {list.length > 0 && dims && (
+                      <p className="text-[11px] text-zinc-500 mt-1">
+                        Largest print: {dims.width} × {dims.height} cm
+                        {dims.area && <> · {dims.zone === 'logo' ? 'Logo area' : 'Print area'} {dims.area.width} × {dims.area.height} cm, top edge {dims.area.top_from_neck} cm below the neck seam{dims.area.center_offset ? `, centre ${Math.abs(dims.area.center_offset)} cm to the wearer's ${dims.area.center_offset > 0 ? 'left' : 'right'}` : ''}</>}
+                        {dims.garment && <> · {dims.garment}</>}
+                      </p>
+                    )}
                   </div>
                 )
               })}

@@ -6,7 +6,7 @@
  * folds. Front is +Z. y = 0 at the hem.
  */
 import * as THREE from 'three'
-import { PRINT_AREA_CM } from '../../config/printArea'
+import type { AreaCm } from '../../config/printArea'
 
 export const CM_PER_UNIT = 20
 export type GarmentKind = 'round' | 'oversized' | 'polo' | 'hoodie'
@@ -243,17 +243,22 @@ export function pocketSeam(spec: GarmentSpec) {
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 120, 0.012, 6, false)
 }
 
-/** Where each side's printable area sits on the garment (world units). */
-export function printPlacement(spec: GarmentSpec, side: 'front' | 'back') {
-  const neckY = spec.bodyHeight + spec.yokeRise
-  const area = PRINT_AREA_CM[side]
-  const w = area.width / CM_PER_UNIT, h = area.height / CM_PER_UNIT
-  // Front print starts 8 cm below the front neckline; back 5 cm below the back neck.
-  const top = side === 'front' ? neckY - spec.scoop - 8 / CM_PER_UNIT : neckY - 5 / CM_PER_UNIT
-  const cy = top - h / 2
-  const [, rz] = bodyRadiiAt(spec, Math.min(cy, spec.bodyHeight))
+/**
+ * Where a print area sits on the 3D garment (local units). Uses the same
+ * measurements as the 2D editor: `area.top` cm below the neckline seam at the
+ * centre, `area.centerX` cm across (viewer's right is +x on the front).
+ * `cmPerUnit` is 20 for adult garments and smaller for the scaled kids garment.
+ */
+export function printPlacement(spec: GarmentSpec, side: 'front' | 'back', area: AreaCm, cmPerUnit = CM_PER_UNIT) {
+  const neck = side === 'front' ? spec.bodyHeight + spec.yokeRise - spec.scoop : spec.bodyHeight + spec.yokeRise
+  const w = area.width / cmPerUnit, h = area.height / cmPerUnit
+  const cy = neck - area.top / cmPerUnit - h / 2
+  const cx = (side === 'front' ? area.centerX : -area.centerX) / cmPerUnit
+  const [rx, rz] = bodyRadiiAt(spec, Math.min(cy, spec.bodyHeight))
+  // depth of the body surface at this x (ellipse), so off-centre logos sit on the fabric
+  const z = rz * Math.sqrt(Math.max(0.05, 1 - (cx / rx) ** 2))
   return {
-    position: new THREE.Vector3(0, cy, side === 'front' ? rz : -rz),
+    position: new THREE.Vector3(cx, cy, side === 'front' ? z : -z),
     rotation: new THREE.Euler(0, side === 'front' ? 0 : Math.PI, 0),
     scale: new THREE.Vector3(w, h, 1.4),
   }

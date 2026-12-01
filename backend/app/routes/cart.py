@@ -41,13 +41,27 @@ def _clean_dimensions(value):
         return None
     if not isinstance(value, dict):
         raise PricingError('Print dimensions are malformed.')
+    def num(v, lo=-1000, hi=1000):
+        try:
+            f = round(float(v), 2)
+        except (TypeError, ValueError):
+            raise PricingError('Print dimensions must be numbers.')
+        if not lo <= f <= hi:
+            raise PricingError('Print dimensions are out of range.')
+        return f
+
     out = {}
     for key in ('width', 'height', 'x', 'y', 'rotation'):
         if key in value:
-            try:
-                out[key] = round(float(value[key]), 2)
-            except (TypeError, ValueError):
-                raise PricingError('Print dimensions must be numbers.')
+            out[key] = num(value[key])
+    # Production reference: the print area this side uses (cm) and where it sits.
+    area = value.get('area')
+    if isinstance(area, dict):
+        out['area'] = {k: num(area[k]) for k in ('width', 'height', 'top_from_neck', 'center_offset') if k in area}
+    if value.get('zone') in ('full', 'logo'):
+        out['zone'] = value['zone']
+    if isinstance(value.get('garment'), str):
+        out['garment'] = value['garment'][:60]
     return out
 
 

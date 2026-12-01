@@ -1,29 +1,28 @@
 import { AlertTriangle, CheckCircle, Info } from 'lucide-react'
 
 interface Props {
-  width: number
-  height: number
+  /** Real printed size of the artwork, in centimetres. */
+  widthCm: number
+  heightCm: number
   originalWidth: number
   originalHeight: number
 }
 
-const CM_TO_PX_RATIO = 37.8 // 96dpi
+// Effective print resolution = image pixels / printed inches. 200+ DPI prints
+// sharp; under ~120 DPI edges and photos look soft on fabric.
+export default function QualityIndicator({ widthCm: wCm, heightCm: hCm, originalWidth, originalHeight }: Props) {
+  if (!originalWidth || !originalHeight || !wCm || !hCm) return null
 
-export default function QualityIndicator({ width, height, originalWidth, originalHeight }: Props) {
-  if (!originalWidth || !originalHeight || !width || !height) return null
-
-  const printWidthPx = width
-  const printHeightPx = height
-  const dpiX = (originalWidth / (printWidthPx / CM_TO_PX_RATIO)) * 2.54
-  const dpiY = (originalHeight / (printHeightPx / CM_TO_PX_RATIO)) * 2.54
+  const dpiX = originalWidth / (wCm / 2.54)
+  const dpiY = originalHeight / (hCm / 2.54)
   const dpi = Math.min(dpiX, dpiY)
 
-  const widthCm = (width / CM_TO_PX_RATIO).toFixed(1)
-  const heightCm = (height / CM_TO_PX_RATIO).toFixed(1)
+  const widthCm = wCm.toFixed(1)
+  const heightCm = hCm.toFixed(1)
 
   let quality: 'high' | 'medium' | 'low'
   if (dpi >= 200) quality = 'high'
-  else if (dpi >= 100) quality = 'medium'
+  else if (dpi >= 120) quality = 'medium'
   else quality = 'low'
 
   const config = {

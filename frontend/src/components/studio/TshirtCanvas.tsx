@@ -1,12 +1,7 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import type { CanvasDesign } from '../../types'
-import {
-  type StudioView,
-  PRINT_AREA_PX,
-  PRINT_AREA_CM,
-  pxPerCm,
-  clampDesignToArea,
-} from '../../config/printArea'
+import { type StudioView, type Layout, type Rect, type AreaCm, clampDesignToArea } from '../../config/printArea'
+import { drawGarment } from './garment2d'
 
 interface Props {
   designs: CanvasDesign[]
@@ -17,6 +12,11 @@ interface Props {
   onUpdate: (id: string, updates: Partial<CanvasDesign>) => void
   onRotate?: (id: string, rotation: number) => void
   onResizeEnd?: () => void
+  /** True-to-scale garment layout and the active print area (px + real cm). */
+  layout: Layout
+  area: Rect
+  areaCm: AreaCm
+  zoneLabel: string
 }
 
 export default function TshirtCanvas({
@@ -28,6 +28,10 @@ export default function TshirtCanvas({
   onUpdate,
   onRotate,
   onResizeEnd,
+  layout,
+  area,
+  areaCm,
+  zoneLabel,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -42,7 +46,7 @@ export default function TshirtCanvas({
 
   const imagesCache = useRef<Record<string, HTMLImageElement>>({})
 
-  const PRINT_AREA = PRINT_AREA_PX[view]
+  const PRINT_AREA = area
 
   const loadImage = useCallback((src: string): Promise<HTMLImageElement> => {
     if (imagesCache.current[src]) return Promise.resolve(imagesCache.current[src])
@@ -77,44 +81,27 @@ export default function TshirtCanvas({
 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
 
-    // Draw T-shirt shape
-    ctx.save()
-    ctx.fillStyle = tshirtColour
-    ctx.strokeStyle = '#e5e7eb'
-    ctx.lineWidth = 1.5
-
-    const W = cssW, H = cssH
-    ctx.beginPath()
-    ctx.moveTo(W * 0.22, H * 0.08)
-    ctx.quadraticCurveTo(W * 0.5, H * 0.18, W * 0.78, H * 0.08)
-    ctx.lineTo(W * 0.95, H * 0.22)
-    ctx.lineTo(W * 0.78, H * 0.35)
-    ctx.lineTo(W * 0.78, H * 0.92)
-    ctx.lineTo(W * 0.22, H * 0.92)
-    ctx.lineTo(W * 0.22, H * 0.35)
-    ctx.lineTo(W * 0.05, H * 0.22)
-    ctx.closePath()
-    ctx.fill()
-    ctx.stroke()
-    ctx.restore()
+    // Garment drawn to real proportions (same measurements as the print areas)
+    drawGarment(ctx, layout, view, tshirtColour)
 
     // Printable area
     ctx.save()
-    ctx.strokeStyle = 'rgba(99,102,241,0.4)'
+    ctx.strokeStyle = 'rgba(99,102,241,0.75)'
     ctx.lineWidth = 1
     ctx.setLineDash([4, 4])
     ctx.strokeRect(PRINT_AREA.x, PRINT_AREA.y, PRINT_AREA.width, PRINT_AREA.height)
     ctx.restore()
 
     ctx.save()
-    ctx.fillStyle = 'rgba(99,102,241,0.5)'
-    ctx.font = '9px Inter, sans-serif'
-    const cm = PRINT_AREA_CM[view]
-    ctx.fillText(
-      `${view === 'front' ? 'Front' : 'Back'} Printable Area · ${cm.width} × ${cm.height} cm`,
-      PRINT_AREA.x + 4,
-      PRINT_AREA.y - 4,
-    )
+    // Label sits just inside the top of the area so it never clips off-canvas.
+    const label = `${zoneLabel} · ${areaCm.width} × ${areaCm.height} cm`
+    ctx.font = '600 9px Inter, sans-serif'
+    const tw = ctx.measureText(label).width
+    const lx = Math.min(Math.max(PRINT_AREA.x, 4), 400 - tw - 8)
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'
+    ctx.fillRect(lx, PRINT_AREA.y + 2, tw + 6, 12)
+    ctx.fillStyle = 'rgba(79,70,229,0.95)'
+    ctx.fillText(label, lx + 3, PRINT_AREA.y + 11)
     ctx.restore()
 
     // Draw designs
@@ -169,7 +156,7 @@ export default function TshirtCanvas({
 
       ctx.restore()
     }
-  }, [designs, selectedId, tshirtColour, view, loadImage])
+  }, [designs, selectedId, tshirtColour, view, loadImage, layout, area, areaCm, zoneLabel])
 
   useEffect(() => { draw() }, [draw])
 
@@ -231,7 +218,7 @@ export default function TshirtCanvas({
   }
 
   const clampToPrintArea = (x: number, y: number, w: number, h: number) =>
-    clampDesignToArea(view, { x, y, width: w, height: h })
+    clampDesignToArea(area, { x, y, width: w, height: h })
 
   const onMouseDown = (e: React.MouseEvent) => {
     const pos = getPos(e)

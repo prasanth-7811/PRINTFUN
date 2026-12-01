@@ -111,6 +111,17 @@ export interface CanvasDesign {
   originalWidth?: number
   originalHeight?: number
   resolution?: number // DPI
+  /** Exact print placement in cm from the top-left of the print area (set at add to cart). */
+  print_cm?: { x: number; y: number; width: number; height: number; rotation: number }
+}
+
+/** Real print size of a side plus the print area it uses (for production). */
+export interface PrintDimensions {
+  width: number
+  height: number
+  area?: { width: number; height: number; top_from_neck: number; center_offset: number }
+  zone?: 'full' | 'logo'
+  garment?: string
 }
 
 export interface CustomizationState {
@@ -135,8 +146,8 @@ export interface CartItem {
   sizes: Record<string, number>
   front_design?: string // JSON
   back_design?: string // JSON
-  front_dimensions?: { width: number; height: number }
-  back_dimensions?: { width: number; height: number }
+  front_dimensions?: PrintDimensions
+  back_dimensions?: PrintDimensions
   base_price: number
   front_print_cost: number
   back_print_cost: number
@@ -236,8 +247,8 @@ export interface OrderItem {
   sizes: Record<string, number>
   front_design?: string
   back_design?: string
-  front_dimensions?: { width: number; height: number }
-  back_dimensions?: { width: number; height: number }
+  front_dimensions?: PrintDimensions
+  back_dimensions?: PrintDimensions
   base_price: number
   front_print_cost: number
   back_print_cost: number

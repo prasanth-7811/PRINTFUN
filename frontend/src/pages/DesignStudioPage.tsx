@@ -16,14 +16,12 @@ const Viewer3DPanel = lazy(() => import('../components/studio3d/Viewer3DPanel'))
 import type { CanvasDesign, Audience } from '../types'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
-import { PRINT_AREA, PRINT_OPTIONS, type PrintOptionId } from '../config/brand'
+import { PRINT_OPTIONS, type PrintOptionId } from '../config/brand'
 import { useStoreSettings, printCharge, courierCharge as courierChargeFor } from '../hooks/useStoreSettings'
 import { productService } from '../services/products'
 import {
-  type StudioView,
-  PRINT_AREA_CM,
-  pxPerCm,
-  fitDesignToArea,
+  type StudioView, type Rect, garmentSpec, garmentLayout, areaRect, areaCm, zoneFor,
+  fitDesignToArea, clampDesignToArea, refitDesigns, designCm,
 } from '../config/printArea'
 
 const FALLBACK_COLOURS = [
@@ -121,20 +119,44 @@ export default function DesignStudioPage() {
   const unitPrice = variant?.price ?? product?.base_price ?? 0
   const buyable = !!(variant && variant.configured && !variant.coming_soon && !product?.coming_soon)
 
+  // True-to-scale garment + print areas for this product/audience/print option.
+  const spec = useMemo(() => garmentSpec(product?.type, variant?.audience), [product?.type, variant?.audience])
+  const layout = useMemo(() => garmentLayout(spec), [spec])
+  const frontZone = zoneFor('front', printOptionId)
+  const frontArea = useMemo(() => areaRect(layout, 'front', frontZone), [layout, frontZone])
+  const backArea = useMemo(() => areaRect(layout, 'back', 'full'), [layout])
+  const areaFor = (v: StudioView) => (v === 'front' ? frontArea : backArea)
+  const activeArea = areaFor(view)
+  const activeAreaCm = areaCm(spec, view, view === 'front' ? frontZone : 'full')
+  const zoneLabel = view === 'front' && frontZone === 'logo' ? 'Logo area (left chest)' : `${view === 'front' ? 'Front' : 'Back'} print area`
+
+  // When the garment or print option changes, keep each design's real size and
+  // position and fit it into the new area (e.g. switching to "Logo only").
+  const prevGeom = useRef<{ s: number; f: Rect; b: Rect } | null>(null)
+  useEffect(() => {
+    const prev = prevGeom.current
+    prevGeom.current = { s: layout.pxPerCm, f: frontArea, b: backArea }
+    if (!prev) return
+    setFrontDesigns(list => refitDesigns(list, prev.f, prev.s, frontArea, layout.pxPerCm))
+    setBackDesigns(list => refitDesigns(list, prev.b, prev.s, backArea, layout.pxPerCm))
+  }, [layout, frontArea, backArea])
+
   // Courier + printing charges come from the admin settings (same source the
   // server uses to price the cart).
   const isKidsRoundNeck = product?.type === 'Round Neck' && variant?.audience === 'kids'
   const { data: storeSettings } = useStoreSettings()
   const courierCharge = courierChargeFor(storeSettings, isKidsRoundNeck)
 
-  // Auto-select print option based on which sides have designs
+  // Keep the print option consistent with the sides that have designs, without
+  // overriding a valid choice (e.g. a customer who picked "Logo only").
   useEffect(() => {
     const hasFront = frontDesigns.length > 0
     const hasBack = backDesigns.length > 0
-    if (!hasFront && !hasBack) { setPrintOptionId('none'); return }
-    if (hasFront && hasBack) { setPrintOptionId('full_front_back'); return }
-    if (hasFront) { setPrintOptionId('front_print'); return }
-    if (hasBack) { setPrintOptionId('back_print'); return }
+    const fits: Record<string, PrintOptionId[]> = {
+      none: ['none'], front: ['front_print', 'logo_only'], back: ['back_print'], both: ['full_front_back', 'front_logo_back'],
+    }
+    const key = hasFront && hasBack ? 'both' : hasFront ? 'front' : hasBack ? 'back' : 'none'
+    setPrintOptionId(cur => (fits[key].includes(cur) ? cur : fits[key][0]))
   }, [frontDesigns.length, backDesigns.length])
 
   // Keep the chosen colour inside the variant's available colours.
@@ -175,7 +197,7 @@ export default function DesignStudioPage() {
       const img = new Image()
       img.crossOrigin = 'anonymous'
       img.onload = () => {
-        const fit = fitDesignToArea('front', img.naturalWidth, img.naturalHeight)
+        const fit = fitDesignToArea(areaRect(garmentLayout(garmentSpec(null)), 'front', 'full'), img.naturalWidth, img.naturalHeight)
         const d: CanvasDesign = {
           id: nanoid(), type: 'image', src: designImage,
           x: fit.x, y: fit.y, width: fit.width, height: fit.height, rotation: 0,
@@ -234,7 +256,7 @@ export default function DesignStudioPage() {
   }
 
   const handleUpload = (_file: File, dataUrl: string, w: number, h: number) => {
-    const fit = fitDesignToArea(view, w, h)
+    const fit = fitDesignToArea(activeArea, w, h)
     const d: CanvasDesign = {
       id: nanoid(), type: 'image', src: dataUrl,
       x: fit.x, y: fit.y, width: fit.width, height: fit.height, rotation: 0,
@@ -247,10 +269,17 @@ export default function DesignStudioPage() {
 
   const addText = () => {
     if (!textInput.trim()) return
+    // Measure the text so its box (and the print size shown) matches what prints.
+    const m = document.createElement('canvas').getContext('2d')!
+    m.font = `${textWeight} ${textSize}px ${textFont}`
+    const width = m.measureText(textInput).width + letterSpacing * textInput.length + 8
+    const box = clampDesignToArea(activeArea, {
+      width, height: textSize * 1.3,
+      x: activeArea.x + (activeArea.width - width) / 2, y: activeArea.y + activeArea.height * 0.4,
+    })
     const d: CanvasDesign = {
-      id: nanoid(), type: 'text', text: textInput,
-      x: 130, y: 200, width: 140, height: 40, rotation: 0,
-      fontSize: textSize, fontFamily: textFont, fontWeight: textWeight, color: textColor, textAlign, letterSpacing,
+      id: nanoid(), type: 'text', text: textInput, ...box, rotation: 0,
+      fontSize: textSize * (box.width / width), fontFamily: textFont, fontWeight: textWeight, color: textColor, textAlign, letterSpacing,
     }
     const next = [...designs, d]
     setDesigns(next); setSelectedId(d.id)
@@ -260,26 +289,30 @@ export default function DesignStudioPage() {
   const selected = designs.find(d => d.id === selectedId)
   const totalQty = Object.values(sizeQty).reduce((a, b) => a + b, 0)
 
-  // Max printable size for the side currently being edited
-  const maxPrint = PRINT_AREA_CM[view]
-  const MAX_PRINT_WIDTH_CM = maxPrint.width
-  const MAX_PRINT_HEIGHT_CM = maxPrint.height
+  // Max printable size for the side (and zone) currently being edited
+  const MAX_PRINT_WIDTH_CM = activeAreaCm.width
+  const MAX_PRINT_HEIGHT_CM = activeAreaCm.height
 
-  // Calculate dimensions in cm (print scale depends on the active side)
+  // Real printed size in cm (the canvas is drawn to the garment's true scale)
   const getDimensionsCm = (d: CanvasDesign) => ({
-    width: d.width / pxPerCm(view),
-    height: d.height / pxPerCm(view),
+    width: d.width / layout.pxPerCm,
+    height: d.height / layout.pxPerCm,
   })
 
   // Real printed size (in cm) of the largest design on a given side — used for the
   // order record so production knows what size to print.
   const largestDesignCm = (v: StudioView, list: CanvasDesign[]) => {
-    const scale = pxPerCm(v)
+    const scale = layout.pxPerCm
+    const zone = v === 'front' ? frontZone : 'full'
+    const a = areaCm(spec, v, zone)
     const biggest = list.reduce((best, d) =>
       (d.width * d.height) > (best.width * best.height) ? d : best, list[0])
     return {
       width: +(biggest.width / scale).toFixed(1),
       height: +(biggest.height / scale).toFixed(1),
+      // Production reference: which print area this side uses and where it sits.
+      area: { width: a.width, height: a.height, top_from_neck: a.top, center_offset: a.centerX },
+      zone, garment: spec.label,
     }
   }
 
@@ -291,7 +324,7 @@ export default function DesignStudioPage() {
     const maxCm = dim === 'width' ? MAX_PRINT_WIDTH_CM : MAX_PRINT_HEIGHT_CM
     if (num > maxCm) return
 
-    const px = num * pxPerCm(view)
+    const px = num * layout.pxPerCm
 
     if (lockAspect && selected.originalWidth && selected.originalHeight) {
       const aspect = selected.originalWidth / selected.originalHeight
@@ -300,10 +333,11 @@ export default function DesignStudioPage() {
       const otherMaxCm = dim === 'width' ? MAX_PRINT_HEIGHT_CM : MAX_PRINT_WIDTH_CM
 
       if (otherCm <= otherMaxCm) {
-        updateDesign(selectedId!, { [dim]: px, [dim === 'width' ? 'height' : 'width']: otherPx })
+        const next = { ...selected, [dim]: px, [dim === 'width' ? 'height' : 'width']: otherPx }
+        updateDesign(selectedId!, clampDesignToArea(activeArea, next))
       }
     } else {
-      updateDesign(selectedId!, { [dim]: px })
+      updateDesign(selectedId!, clampDesignToArea(activeArea, { ...selected, [dim]: px }))
     }
   }
 
@@ -323,13 +357,17 @@ export default function DesignStudioPage() {
         if (mode === '3d' && viewer3dRef.current) {
           try { url = await viewer3dRef.current.snapshot(side) } catch { url = undefined }
         }
-        url = url || await render2DPreview(list, colour.hex)
+        url = url || await render2DPreview(list, colour.hex, layout, side)
         return persistImage(await shrinkDataUrl(url), `${side}-preview`)
       }
       // Store uploaded artwork in cloud storage (when configured) instead of inline.
-      const persistLayers = (list: CanvasDesign[]) => Promise.all(list.map(async d =>
-        d.type === 'image' && d.src ? { ...d, src: await persistImage(d.src, 'artwork') } : d))
-      const [front, back] = await Promise.all([persistLayers(frontDesigns), persistLayers(backDesigns)])
+      // Each layer carries its exact print position/size in cm (from the top-left
+      // of its print area), so production doesn't depend on screen pixels.
+      const persistLayers = (list: CanvasDesign[], side: StudioView) => Promise.all(list.map(async d => ({
+        ...(d.type === 'image' && d.src ? { ...d, src: await persistImage(d.src, 'artwork') } : d),
+        print_cm: designCm(layout, areaFor(side), d),
+      })))
+      const [front, back] = await Promise.all([persistLayers(frontDesigns, 'front'), persistLayers(backDesigns, 'back')])
       const [front_preview, back_preview] = await Promise.all([preview('front', front), preview('back', back)])
       await addItem({
         front_preview, back_preview,
@@ -338,12 +376,8 @@ export default function DesignStudioPage() {
         colour: colour.name, colour_hex: colour.hex, sizes: sizeQty,
         front_design: JSON.stringify(front),
         back_design: JSON.stringify(back),
-        front_dimensions: frontDesigns.length
-          ? largestDesignCm('front', frontDesigns)
-          : PRINT_AREA.front,
-        back_dimensions: backDesigns.length
-          ? largestDesignCm('back', backDesigns)
-          : PRINT_AREA.back,
+        front_dimensions: frontDesigns.length ? largestDesignCm('front', frontDesigns) : undefined,
+        back_dimensions: backDesigns.length ? largestDesignCm('back', backDesigns) : undefined,
         print_option_id: printOptionId,
       })
       navigate('/cart')
@@ -530,7 +564,7 @@ export default function DesignStudioPage() {
 
                 {selected.originalWidth && (
                   <QualityIndicator
-                    width={selected.width} height={selected.height}
+                    widthCm={getDimensionsCm(selected).width} heightCm={getDimensionsCm(selected).height}
                     originalWidth={selected.originalWidth}
                     originalHeight={selected.originalHeight || selected.originalWidth}
                   />
@@ -579,11 +613,16 @@ export default function DesignStudioPage() {
               {mode === '3d' ? (
                 <Suspense fallback={<div className="aspect-[4/5] w-full rounded-2xl bg-zinc-100 animate-pulse flex items-center justify-center text-xs text-zinc-500">Loading 3D studio…</div>}>
                   <Viewer3DPanel ref={viewer3dRef} productType={product?.type} colourHex={colour.hex}
+                    spec={spec} layout={layout} frontArea={frontArea} backArea={backArea} frontZone={frontZone}
                     frontDesigns={frontDesigns} backDesigns={backDesigns} onUnavailable={() => setMode('2d')} />
                   <p className="text-xs text-zinc-500 mt-2">Use the tools on the left to move, resize or rotate artwork. The 3D view updates instantly.</p>
                 </Suspense>
               ) : (
               <TshirtCanvas
+                layout={layout}
+                area={activeArea}
+                areaCm={activeAreaCm}
+                zoneLabel={zoneLabel}
                 designs={designs}
                 selectedId={selectedId}
                 tshirtColour={colour.hex}

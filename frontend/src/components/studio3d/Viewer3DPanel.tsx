@@ -1,10 +1,15 @@
 import { forwardRef, useState } from 'react'
 import Studio3D, { webglAvailable, type Studio3DHandle, type CameraView } from './Studio3D'
 import type { CanvasDesign } from '../../types'
-import { PRINT_AREA_CM } from '../../config/printArea'
+import { areaCm, type GarmentSpec, type Layout, type Rect, type PrintZone } from '../../config/printArea'
 
 interface Props {
   productType?: string | null
+  spec: GarmentSpec
+  layout: Layout
+  frontArea: Rect
+  backArea: Rect
+  frontZone: PrintZone
   colourHex: string
   frontDesigns: CanvasDesign[]
   backDesigns: CanvasDesign[]
@@ -50,6 +55,7 @@ const Viewer3DPanel = forwardRef<Studio3DHandle, Props>(function Viewer3DPanel(p
       <div className="relative aspect-[4/5] w-full rounded-2xl overflow-hidden bg-zinc-100 touch-none"
         role="img" aria-label="Interactive 3D preview of your garment. Drag to rotate, scroll or pinch to zoom.">
         <Studio3D ref={ref} initialView={active} productType={props.productType} colourHex={props.colourHex}
+          printSpec={props.spec} frontArea={props.frontArea} backArea={props.backArea} frontZone={props.frontZone}
           frontDesigns={props.frontDesigns} backDesigns={props.backDesigns} showBoundary={showBoundary} />
         <p className="absolute bottom-2 left-0 right-0 text-center text-[11px] text-zinc-500 pointer-events-none">
           Drag to rotate · Scroll/pinch to zoom · Right-drag to pan
@@ -65,7 +71,8 @@ const Viewer3DPanel = forwardRef<Studio3DHandle, Props>(function Viewer3DPanel(p
       </div>
       <label className="mt-2 flex items-center gap-2 text-xs text-zinc-600">
         <input type="checkbox" checked={showBoundary} onChange={e => setShowBoundary(e.target.checked)} />
-        Show printable area (front {PRINT_AREA_CM.front.width}×{PRINT_AREA_CM.front.height} cm, back {PRINT_AREA_CM.back.width}×{PRINT_AREA_CM.back.height} cm)
+        Show printable area ({props.frontZone === 'logo' ? 'logo' : 'front'} {areaCm(props.spec, 'front', props.frontZone).width}×{areaCm(props.spec, 'front', props.frontZone).height} cm,
+        back {areaCm(props.spec, 'back', 'full').width}×{areaCm(props.spec, 'back', 'full').height} cm)
       </label>
     </div>
   )

@@ -1,5 +1,6 @@
 import type { CanvasDesign } from '../../types'
-import { PRINT_AREA_PX, CANVAS_SIZE, type StudioView } from '../../config/printArea'
+import { CANVAS_SIZE, type Layout, type Rect, type StudioView } from '../../config/printArea'
+import { drawGarment } from '../studio/garment2d'
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>()
 
@@ -40,13 +41,13 @@ async function drawDesigns(ctx: CanvasRenderingContext2D, designs: CanvasDesign[
 }
 
 /**
- * Render one side's printable area (only) to a transparent canvas.
- * `scale` multiplies the editor's pixel density for a sharper 3D texture.
+ * Render one print area (only) to a transparent canvas for the 3D decal.
+ * The texture is ~1024 px wide whatever the garment, so artwork stays sharp.
  */
 export async function renderPrintArea(
-  designs: CanvasDesign[], view: StudioView, scale = 4, showBoundary = false,
+  designs: CanvasDesign[], area: Rect, showBoundary = false,
 ): Promise<HTMLCanvasElement> {
-  const area = PRINT_AREA_PX[view]
+  const scale = 1024 / area.width
   const canvas = document.createElement('canvas')
   canvas.width = Math.round(area.width * scale)
   canvas.height = Math.round(area.height * scale)
@@ -59,16 +60,16 @@ export async function renderPrintArea(
   ctx.clip()
   await drawDesigns(ctx, designs)
   if (showBoundary) {
-    ctx.setLineDash([6, 5])
-    ctx.lineWidth = 1.5
+    ctx.setLineDash([6 / scale * 4, 5 / scale * 4])
+    ctx.lineWidth = 6 / scale
     ctx.strokeStyle = 'rgba(99,102,241,0.85)'
-    ctx.strokeRect(area.x + 1, area.y + 1, area.width - 2, area.height - 2)
+    ctx.strokeRect(area.x + 1 / scale, area.y + 1 / scale, area.width - 2 / scale, area.height - 2 / scale)
   }
   return canvas
 }
 
-/** Flat 2D mock-up (garment silhouette + artwork), used as preview/fallback. */
-export async function render2DPreview(designs: CanvasDesign[], colourHex: string, width = 600): Promise<string> {
+/** Flat, true-to-scale 2D mock-up (garment + artwork), used as preview/fallback. */
+export async function render2DPreview(designs: CanvasDesign[], colourHex: string, layout: Layout, view: StudioView, width = 600): Promise<string> {
   const { width: W, height: H } = CANVAS_SIZE
   const scale = width / W
   const canvas = document.createElement('canvas')
@@ -78,21 +79,7 @@ export async function render2DPreview(designs: CanvasDesign[], colourHex: string
   ctx.fillStyle = '#f4f4f5'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.scale(scale, scale)
-  ctx.fillStyle = colourHex
-  ctx.strokeStyle = '#d4d4d8'
-  ctx.lineWidth = 1.5
-  ctx.beginPath()
-  ctx.moveTo(W * 0.22, H * 0.08)
-  ctx.quadraticCurveTo(W * 0.5, H * 0.18, W * 0.78, H * 0.08)
-  ctx.lineTo(W * 0.95, H * 0.22)
-  ctx.lineTo(W * 0.78, H * 0.35)
-  ctx.lineTo(W * 0.78, H * 0.92)
-  ctx.lineTo(W * 0.22, H * 0.92)
-  ctx.lineTo(W * 0.22, H * 0.35)
-  ctx.lineTo(W * 0.05, H * 0.22)
-  ctx.closePath()
-  ctx.fill()
-  ctx.stroke()
+  drawGarment(ctx, layout, view, colourHex)
   await drawDesigns(ctx, designs)
   return canvas.toDataURL('image/jpeg', 0.85)
 }

@@ -1,5 +1,5 @@
 import api from './api'
-import type { CartItem } from '../types'
+import type { CartItem, PrintDimensions } from '../types'
 
 /**
  * A missing /api/* is answered by the SPA fallback (a 200 carrying HTML), so
@@ -23,8 +23,8 @@ export const cartService = {
     sizes: Record<string, number>
     front_design?: string
     back_design?: string
-    front_dimensions?: { width: number; height: number }
-    back_dimensions?: { width: number; height: number }
+    front_dimensions?: PrintDimensions
+    back_dimensions?: PrintDimensions
     print_option_id?: string
     front_preview?: string
     back_preview?: string
