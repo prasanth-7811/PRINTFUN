@@ -223,6 +223,21 @@ export interface PaymentConfig {
   enabled: boolean
   mode: 'test' | 'live' | null
   key_id: string | null
+  upi?: UpiConfig
+}
+
+export interface UpiConfig {
+  enabled: boolean
+  upi_id: string | null
+  payee_name: string | null
+}
+
+export interface UpiDetails extends UpiConfig {
+  link: string | null
+  amount: number
+  order_number: string
+  payment_status: string
+  utr: string | null
 }
 
 export type OrderStatus =

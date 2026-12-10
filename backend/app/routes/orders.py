@@ -7,10 +7,10 @@ from ..extensions import db, limiter
 from ..models import Order, OrderItem, OrderStatusHistory, CartItem, Notification, Coupon, User
 from ..utils.auth import admin_required, get_current_user
 from ..services.pricing import quote_cart
-from ..services import razorpay
+from ..services import razorpay, upi
 from ..services.notify import (notify_order_placed, notify_status_change, notify_design_request,
                                notify_customer_cancelled, notify_design_request_resolved,
-                               notify_payment_confirmed)
+                               notify_payment_confirmed, notify_upi_submitted, notify_upi_rejected)
 from ..services import inventory
 from ..services.tracking import order_summary, order_tracking, tracking_url, KNOWN_COURIERS
 from ..models import DesignChangeRequest
@@ -94,7 +94,20 @@ def create_order():
         db.session.rollback()
         return jsonify({'message': str(exc), 'out_of_stock': True}), 409
 
-    online = razorpay.is_configured()
+    # Payment method: the customer's choice among what is actually available.
+    wanted = data.get('payment_method')
+    if wanted == 'upi' and upi.is_enabled():
+        method = 'upi'
+    elif wanted in (None, '', 'razorpay') and razorpay.is_configured():
+        method = 'razorpay'
+    elif wanted in (None, '') and upi.is_enabled():
+        method = 'upi'
+    elif wanted in ('razorpay', 'upi'):
+        db.session.rollback()
+        return jsonify({'message': 'That payment method is not available right now. Please choose another.'}), 400
+    else:
+        method = 'manual'
+    online = method == 'razorpay'
     order = Order(
         user_id=user.id,
         status='placed',
@@ -104,7 +117,7 @@ def create_order():
         total=quote['total'],
         # Never 'paid' here: only a verified gateway confirmation marks an order paid.
         payment_status='pending',
-        payment_method='razorpay' if online else 'manual',
+        payment_method=method,
         coupon_code=quote['coupon'].code if quote['coupon'] else None,
         address_snapshot={**address, 'gst_percent': float(quote['gst_percent']),
                           'gst_amount': float(quote['gst'])},
@@ -163,7 +176,52 @@ def create_order():
     notify_order_placed(order)
     result = order.to_dict()
     result['payment_required'] = online
+    if method == 'upi':
+        result['upi'] = {**upi.config(), 'link': upi.pay_link(order)}
     return jsonify(result), 201
+
+
+@orders_bp.route('/<int:order_id>/upi', methods=['GET'])
+@jwt_required()
+def upi_details(order_id):
+    """What the customer needs to pay this order by UPI."""
+    order = Order.query.filter_by(id=order_id, user_id=get_jwt_identity()).first_or_404()
+    if order.payment_method != 'upi':
+        return jsonify({'message': 'This order is not paid by UPI.'}), 400
+    return jsonify({**upi.config(), 'link': upi.pay_link(order), 'amount': float(order.total),
+                    'order_number': order.order_number, 'payment_status': order.payment_status,
+                    'utr': order.payment_id if order.payment_status in ('verifying', 'paid') else None})
+
+
+@orders_bp.route('/<int:order_id>/upi', methods=['POST'])
+@jwt_required()
+@limiter.limit('10 per hour')
+def submit_upi_reference(order_id):
+    """Customer says they paid by UPI: record the UTR for the admin to verify."""
+    user_id = get_jwt_identity()
+    order = Order.query.filter_by(id=order_id, user_id=user_id).first_or_404()
+    if order.payment_method != 'upi':
+        return jsonify({'message': 'This order is not paid by UPI.'}), 400
+    if order.status == 'cancelled':
+        return jsonify({'message': 'This order was cancelled.'}), 400
+    if order.payment_status == 'paid':
+        return jsonify({'message': 'This order is already paid.'}), 409
+    utr = upi.clean_utr((request.get_json(silent=True) or {}).get('utr'))
+    if not utr:
+        return jsonify({'message': 'Enter the 12-digit UPI reference number (UTR) from your UPI app.'}), 400
+    clash = Order.query.filter(Order.payment_id == utr, Order.id != order.id).first()
+    if clash:
+        return jsonify({'message': 'This UPI reference number was already used for another order.'}), 409
+    order.payment_status = 'verifying'
+    order.payment_id = utr
+    db.session.add(OrderStatusHistory(order_id=order.id, status=order.status, created_by=user_id,
+                                      note=f'Customer paid by UPI, reference {utr}. Waiting for verification.'))
+    db.session.add(Notification(user_id=order.user_id, type='order',
+                                title=f'Payment submitted for #{order.order_number}',
+                                message='We will confirm your UPI payment shortly.'))
+    db.session.commit()
+    notify_upi_submitted(order)
+    return jsonify(order.to_dict())
 
 
 @orders_bp.route('', methods=['GET'])
@@ -377,6 +435,10 @@ def admin_record_offline_payment(order_id):
     if status == 'paid' and not reference:
         return jsonify({'message': 'Enter the transaction reference for an offline payment.'}), 400
     was_paid = order.payment_status == 'paid'
+    was_verifying = order.payment_status == 'verifying'
+    rejected_utr = order.payment_id if (was_verifying and status in ('pending', 'failed')) else None
+    if rejected_utr:
+        order.payment_id = None
     order.payment_status = status
     if reference:
         order.payment_id = reference[:100]
@@ -386,6 +448,8 @@ def admin_record_offline_payment(order_id):
     db.session.commit()
     if status == 'paid' and not was_paid:
         notify_payment_confirmed(order)
+    if rejected_utr:
+        notify_upi_rejected(order, rejected_utr, (data.get('note') or '')[:300] or None)
     return jsonify(order.to_dict())
 
 

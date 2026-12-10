@@ -1,14 +1,23 @@
 import api from './api'
-import type { Order, Address, OrderTracking, AdminLiveFeed } from '../types'
+import type { Order, Address, OrderTracking, AdminLiveFeed, UpiDetails } from '../types'
 
 export const orderService = {
   async createOrder(data: {
     address: Address
     coupon_code?: string
     special_instructions?: string
+    payment_method?: 'upi' | 'razorpay'
   }) {
     const res = await api.post('/orders', data)
     return res.data as Order
+  },
+
+  async getUpi(orderId: number) {
+    return (await api.get(`/orders/${orderId}/upi`)).data as UpiDetails
+  },
+
+  async submitUpi(orderId: number, utr: string) {
+    return (await api.post(`/orders/${orderId}/upi`, { utr })).data as Order
   },
 
   async getOrders() {

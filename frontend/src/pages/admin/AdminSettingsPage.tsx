@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Store, Tag, Truck, Plug, CheckCircle2, XCircle } from 'lucide-react'
+import { Store, Tag, Truck, Plug, CheckCircle2, XCircle, Wallet } from 'lucide-react'
 import api from '../../services/api'
 
 type Settings = Record<string, string | number>
@@ -9,6 +9,7 @@ type Settings = Record<string, string | number>
 const TABS = [
   { id: 'charges', label: 'Charges & GST', icon: Tag },
   { id: 'delivery', label: 'Courier', icon: Truck },
+  { id: 'payments', label: 'Payments (UPI)', icon: Wallet },
   { id: 'store', label: 'Store details', icon: Store },
   { id: 'integrations', label: 'Integrations', icon: Plug },
 ] as const
@@ -31,7 +32,7 @@ const STORE_FIELDS = [
   { key: 'youtube_url', label: 'YouTube URL', type: 'url' },
 ]
 const EDITABLE = [...PRINT_FIELDS.map(f => f.key), 'delivery_base', 'delivery_kids_round_neck', 'gst_percent',
-  ...STORE_FIELDS.map(f => f.key)]
+  ...STORE_FIELDS.map(f => f.key), 'upi_id', 'upi_payee_name', 'upi_enabled']
 
 interface Integrations {
   payments: { enabled: boolean; mode: 'test' | 'live' | null; webhook_configured: boolean }
@@ -195,6 +196,34 @@ export default function AdminSettingsPage() {
           <div className="grid sm:grid-cols-2 gap-4">
             {money('delivery_base', 'Courier charge (per cart line)', 'Applied to every product line unless a rule below applies.')}
             {money('delivery_kids_round_neck', 'Courier charge: Kids Round Neck')}
+          </div>
+        )}
+
+        {tab === 'payments' && (
+          <div className="space-y-5">
+            <div>
+              <h2 className="font-bold text-zinc-900">Direct UPI payments (free)</h2>
+              <p className="text-sm text-zinc-500 mt-1">Customers pay straight to your UPI ID with a QR code or their UPI app. No gateway, no fees. They enter the 12-digit UPI reference; you check your bank app and click <b>Received, mark paid</b> on the order. You get an email and WhatsApp alert for every payment to verify.</p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="upi_id" className="text-sm font-medium text-zinc-700 mb-1.5 block">Your UPI ID</label>
+                <input id="upi_id" value={form.upi_id ?? ''} onChange={e => set('upi_id', e.target.value.trim())} placeholder="e.g. printheaven@okaxis"
+                  className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-black" />
+                <p className="text-xs text-zinc-400 mt-1">Use a business / merchant UPI ID if you have one (no daily limits on receiving).</p>
+              </div>
+              <div>
+                <label htmlFor="upi_payee_name" className="text-sm font-medium text-zinc-700 mb-1.5 block">Name shown to customers</label>
+                <input id="upi_payee_name" value={form.upi_payee_name ?? ''} onChange={e => set('upi_payee_name', e.target.value)} placeholder="PRINTHEAVEN"
+                  className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                <p className="text-xs text-zinc-400 mt-1">Should match the name on the bank account, so customers trust it.</p>
+              </div>
+            </div>
+            <label className="flex items-center gap-3 text-sm text-zinc-700">
+              <input type="checkbox" className="w-4 h-4 accent-black" checked={String(form.upi_enabled ?? 'true') !== 'false'}
+                onChange={e => set('upi_enabled', e.target.checked ? 'true' : 'false')} />
+              Offer UPI at checkout
+            </label>
           </div>
         )}
 

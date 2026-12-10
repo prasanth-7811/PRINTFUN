@@ -25,7 +25,8 @@ payments_bp = Blueprint('payments', __name__)
 @payments_bp.route('/config', methods=['GET'])
 def payment_config():
     """Public: is online payment available, and in test or live mode."""
-    return jsonify(razorpay.public_config())
+    from ..services import upi
+    return jsonify({**razorpay.public_config(), 'upi': upi.config()})
 
 
 def _mark_paid(order, payment, provider_payment, source):

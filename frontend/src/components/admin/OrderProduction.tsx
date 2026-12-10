@@ -232,8 +232,42 @@ function Payments({ order, onChange }: { order: Order & { payments?: PaymentReco
       setBusy(false)
     }
   }
+  const verifyUpi = async (received: boolean) => {
+    const question = received
+      ? `Confirm you received ${CURRENCY}${order.total} with UPI reference ${order.payment_id} in your bank / UPI app?`
+      : `Mark UPI reference ${order.payment_id} as NOT received? The customer will be asked to check it or pay again.`
+    if (!confirm(question)) return
+    setBusy(true)
+    setError('')
+    try {
+      await api.put(`/orders/admin/${order.id}/payment`, received
+        ? { payment_status: 'paid', reference: order.payment_id }
+        : { payment_status: 'pending' })
+      onChange()
+    } catch (e: any) {
+      setError(e?.response?.data?.message || 'Could not update the payment.')
+    } finally {
+      setBusy(false)
+    }
+  }
   return (
     <div className="bg-white rounded-3xl border border-zinc-100 p-6 shadow-sm">
+      {order.payment_method === 'upi' && order.payment_status === 'verifying' && (
+        <div className="mb-5 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4">
+          <p className="text-sm font-bold text-amber-900">Verify UPI payment</p>
+          <p className="text-sm text-amber-900 mt-1">
+            Customer says they paid <b>{CURRENCY}{order.total}</b>. UPI reference (UTR):{' '}
+            <span className="font-mono font-bold select-all">{order.payment_id}</span>
+          </p>
+          <p className="text-xs text-amber-800 mt-1">Open your bank or UPI app and find this amount and reference before confirming.</p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button onClick={() => verifyUpi(true)} disabled={busy}
+              className="bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50">Received, mark paid</button>
+            <button onClick={() => verifyUpi(false)} disabled={busy}
+              className="bg-white border border-red-200 text-red-700 px-4 py-2 rounded-xl text-xs font-semibold hover:bg-red-50 disabled:opacity-50">Not received</button>
+          </div>
+        </div>
+      )}
       <h2 className="font-bold text-base text-zinc-900 mb-3">Payment records</h2>
       {(order.payments || []).length === 0
         ? <p className="text-sm text-zinc-500">No gateway transactions for this order.</p>

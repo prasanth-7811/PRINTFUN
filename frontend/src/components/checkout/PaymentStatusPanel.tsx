@@ -4,6 +4,7 @@ import { CheckCircle, Clock, AlertCircle } from 'lucide-react'
 import { paymentService } from '../../services/payments'
 import { CURRENCY } from '../../config/brand'
 import type { Order } from '../../types'
+import UpiPayPanel from './UpiPayPanel'
 
 /** Shows an order's real payment status and lets the customer (re)try paying. */
 export default function PaymentStatusPanel({ order, initialMessage }: { order: Order; initialMessage?: string }) {
@@ -38,6 +39,7 @@ export default function PaymentStatusPanel({ order, initialMessage }: { order: O
     return <div className="bg-zinc-100 rounded-xl p-4 text-sm text-zinc-700">Payment refunded.</div>
   }
   if (order.status === 'cancelled') return null
+  if (order.payment_method === 'upi') return <UpiPayPanel order={order} />
 
   const canPayOnline = config?.enabled && order.payment_method === 'razorpay'
   return (

@@ -214,7 +214,7 @@ export default function AdminOrdersPage() {
                             : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}
                       >
-                        {o.payment_status || 'unpaid'}
+                        {o.payment_status === 'verifying' ? 'verify UPI' : (o.payment_status || 'unpaid')}
                       </span>
                     </td>
                     <td className="py-3 px-4">

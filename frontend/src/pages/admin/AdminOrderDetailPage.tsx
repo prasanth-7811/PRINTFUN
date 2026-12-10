@@ -386,10 +386,12 @@ export default function AdminOrderDetailPage() {
                   className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
                     order.payment_status === 'paid'
                       ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'bg-amber-50 text-amber-700 border border-amber-200'
+                      : order.payment_status === 'verifying'
+                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                        : 'bg-amber-50 text-amber-700 border border-amber-200'
                   }`}
                 >
-                  {order.payment_status || 'unpaid'}
+                  {order.payment_status === 'verifying' ? 'verify UPI' : (order.payment_status || 'unpaid')}
                 </span>
                 <span className="text-xs text-zinc-600 font-medium capitalize">
                   {order.payment_method || 'UPI'}

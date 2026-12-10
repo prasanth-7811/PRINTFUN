@@ -13,7 +13,11 @@ import SmartImg from '../components/ui/SmartImg'
 
 const STATES = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Pradesh','Assam','Bihar','Chandigarh','Chhattisgarh','Dadra and Nagar Haveli and Daman and Diu','Delhi','Goa','Gujarat','Haryana','Himachal Pradesh','Jammu and Kashmir','Jharkhand','Karnataka','Kerala','Ladakh','Lakshadweep','Madhya Pradesh','Maharashtra','Manipur','Meghalaya','Mizoram','Nagaland','Odisha','Puducherry','Punjab','Rajasthan','Sikkim','Tamil Nadu','Telangana','Tripura','Uttar Pradesh','Uttarakhand','West Bengal']
 
-const inputCls = 'w-full px-4 py-3 border border-zinc-200 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-black'
+const radioCard = (on: boolean) =>
+  `w-full text-left p-4 rounded-xl border-2 transition-colors ${on ? 'border-black bg-zinc-50' : 'border-zinc-200 hover:border-zinc-400'}`
+const radioDot = (on: boolean) => `w-4 h-4 rounded-full border-2 shrink-0 ${on ? 'border-black bg-black' : 'border-zinc-300'}`
+
+const inputCls ='w-full px-4 py-3 border border-zinc-200 rounded-xl text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-black'
 
 /** As the customer types or pastes: keep digits, drop a +91 / 0 prefix, max 10 digits. */
 function cleanMobileInput(raw: string) {
@@ -95,6 +99,10 @@ export default function CheckoutPage() {
   }
 
   const online = !!payConfig?.enabled
+  const upiOn = !!payConfig?.upi?.enabled
+  const [method, setMethod] = useState<'upi' | 'razorpay' | null>(null)
+  // Default: free direct UPI when the store has set it up, else the gateway.
+  const chosen = method ?? (upiOn ? 'upi' : online ? 'razorpay' : null)
 
   const handlePlaceOrder = async () => {
     if (loading) return
@@ -105,6 +113,7 @@ export default function CheckoutPage() {
       const order = await orderService.createOrder({
         address, coupon_code: quote?.coupon_code || undefined,
         special_instructions: address.instructions || undefined,
+        payment_method: chosen ?? undefined,
       })
       orderId = order.id
       saveCoupon('')
@@ -277,12 +286,31 @@ export default function CheckoutPage() {
 
                 {configLoading ? (
                   <div className="h-16 bg-zinc-100 rounded-xl animate-pulse" />
-                ) : online ? (
-                  <div className="p-4 rounded-xl border-2 border-black bg-zinc-50">
-                    <p className="font-semibold text-sm text-zinc-900">Pay online with Razorpay</p>
-                    <p className="text-xs text-zinc-500">UPI, credit/debit cards, net banking and wallets. Your payment is confirmed by our server before the order is marked paid.</p>
-                    {payConfig?.mode === 'test' && (
-                      <p className="mt-2 text-xs font-semibold text-amber-700">TEST MODE: use Razorpay test cards; no real money is charged.</p>
+                ) : (upiOn || online) ? (
+                  <div className="space-y-3" role="radiogroup" aria-label="Payment method">
+                    {upiOn && (
+                      <button type="button" role="radio" aria-checked={chosen === 'upi'} onClick={() => setMethod('upi')}
+                        className={radioCard(chosen === 'upi')}>
+                        <p className="font-semibold text-sm text-zinc-900 flex items-center gap-2">
+                          <span className={radioDot(chosen === 'upi')} />
+                          UPI (GPay, PhonePe, Paytm, BHIM)
+                          <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">No extra charges</span>
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1 ml-6">After placing the order you get a QR code and a button that opens your UPI app with the amount filled in. Then enter the 12-digit UPI reference number.</p>
+                      </button>
+                    )}
+                    {online && (
+                      <button type="button" role="radio" aria-checked={chosen === 'razorpay'} onClick={() => setMethod('razorpay')}
+                        className={radioCard(chosen === 'razorpay')}>
+                        <p className="font-semibold text-sm text-zinc-900 flex items-center gap-2">
+                          <span className={radioDot(chosen === 'razorpay')} />
+                          Cards, net banking, wallets (Razorpay)
+                        </p>
+                        <p className="text-xs text-zinc-500 mt-1 ml-6">Paid and confirmed instantly. Your payment is verified by our server before the order is marked paid.</p>
+                        {payConfig?.mode === 'test' && (
+                          <p className="mt-2 ml-6 text-xs font-semibold text-amber-700">TEST MODE: use Razorpay test cards; no real money is charged.</p>
+                        )}
+                      </button>
                     )}
                   </div>
                 ) : (
@@ -299,7 +327,7 @@ export default function CheckoutPage() {
                   {loading
                     ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />Processing...</>
                     : quote
-                      ? (online ? `Pay ${CURRENCY}${quote.total}` : `Place order (${CURRENCY}${quote.total}, payment pending)`)
+                      ? (chosen === 'razorpay' ? `Pay ${CURRENCY}${quote.total}` : chosen === 'upi' ? `Place order & pay ${CURRENCY}${quote.total} by UPI` : `Place order (${CURRENCY}${quote.total}, payment pending)`)
                       : 'Calculating total...'}
                 </button>
               </div>

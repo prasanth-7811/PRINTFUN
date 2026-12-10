@@ -153,8 +153,11 @@ def _notify_order_placed(order):
            '<ul style="font-size:14px;color:#27272a;">'
            + ''.join(f'<li>{html.escape(r)}</li>' for r in rows) + '</ul>'
            f'<p {P}>Total: <b>{_money(order.total)}</b> · Payment: {pay}</p>'
-           f'<p {P}>We will check your design and update you at every step.</p>'
-           + _button(url, 'Track your order'),
+           + (f'<p {P}><b>Pay by UPI:</b> open your order page to scan the QR code or open your UPI app '
+              'with the amount filled in, then enter the 12-digit UPI reference number.</p>'
+              if order.payment_method == 'upi' and order.payment_status != 'paid' else '')
+           + f'<p {P}>We will check your design and update you at every step.</p>'
+           + _button(url, 'Pay & track your order' if order.payment_method == 'upi' else 'Track your order'),
            f'Order #{order.order_number} received. Total {_money(order.total)}. Payment: {pay}. Track: {url}')
     text = (f'✅ *Order received — PRINTHEAVEN*\nHi {_first(name)}, thanks for your order!\n\n'
             f'Order: {order.order_number}\n' + '\n'.join(f'• {r}' for r in rows)
@@ -268,6 +271,36 @@ def _notify_design_request_resolved(order, req):
                          message, url]))
 
 
+def _notify_upi_submitted(order):
+    addr, email, name, _phone = _customer(order)
+    _email('upi_submitted', email, f'Payment submitted for order #{order.order_number}', name,
+           f'<p {P}>Thanks! We received your UPI reference <b>{html.escape(order.payment_id or "")}</b> for '
+           f'{_money(order.total)}. We will confirm the payment shortly and then start on your order.</p>'
+           + _button(_order_url(order), 'View your order'),
+           f'UPI reference {order.payment_id} received for order #{order.order_number}. We will confirm it shortly.')
+    _admin('admin_upi_check', f'Verify UPI payment: #{order.order_number} {_money(order.total)}',
+           f'<p {P}>{html.escape(addr.get("full_name", "A customer"))} says they paid <b>{_money(order.total)}</b> by UPI '
+           f'for order <b>#{order.order_number}</b>.<br>UPI reference (UTR): <b>{html.escape(order.payment_id or "")}</b></p>'
+           f'<p {P}>Check your bank / UPI app for this amount and reference, then confirm it in admin.</p>'
+           + _button(_admin_order_url(order), 'Verify in admin'),
+           f'💰 Verify UPI payment: order {order.order_number}, {_money(order.total)}, UTR {order.payment_id}. '
+           f'Check your bank app, then confirm: {_admin_order_url(order)}')
+
+
+def _notify_upi_rejected(order, utr, note=None):
+    _addr, email, name, phone = _customer(order)
+    url = _order_url(order)
+    message = (f'We could not find a UPI payment of {_money(order.total)} with reference {utr}. '
+               'Please check the reference number or pay again from your order page.')
+    if note:
+        message += f' Note: {note}'
+    _email('upi_rejected', email, f'Payment not received yet: #{order.order_number}', name,
+           f'<p {P}>{html.escape(message)}</p>' + _button(url, 'Pay or update reference'), f'{message} {url}')
+    _log('whatsapp_upi_rejected', 'customer', whatsapp.send_customer(
+        phone, f'⚠️ *Payment not received*\nHi {_first(name)}, {message}\nOrder: {order.order_number}\n{url}',
+        'ORDER_UPDATE', [_first(name), order.order_number, 'Payment not received', message, url]))
+
+
 def send_test(to_email=None):
     """Admin 'send test' — returns what each channel reported."""
     text = '✅ PRINTHEAVEN test alert: order notifications are working.'
@@ -310,3 +343,11 @@ def notify_design_request(order, req):
 
 def notify_design_request_resolved(order, req):
     _safe(_notify_design_request_resolved, order, req)
+
+
+def notify_upi_submitted(order):
+    _safe(_notify_upi_submitted, order)
+
+
+def notify_upi_rejected(order, utr, note=None):
+    _safe(_notify_upi_rejected, order, utr, note)

@@ -347,7 +347,8 @@ MONEY_SETTINGS = ('delivery_base', 'delivery_kids_round_neck', 'print_charge_log
                   'print_charge_front_print', 'print_charge_back_print',
                   'print_charge_front_logo_back', 'print_charge_full_front_back')
 TEXT_SETTINGS = ('store_name', 'store_email', 'store_phone', 'store_address', 'whatsapp_number',
-                 'support_email', 'support_phone', 'instagram_url', 'facebook_url', 'youtube_url')
+                 'support_email', 'support_phone', 'instagram_url', 'facebook_url', 'youtube_url',
+                 'upi_id', 'upi_payee_name', 'upi_enabled')
 
 
 @admin_bp.route('/settings', methods=['PUT'])
@@ -373,6 +374,12 @@ def update_settings():
             text = str(value or '').strip()[:500]
             if key.endswith('_url') and text and not text.startswith('https://'):
                 return jsonify({'message': f'{key} must start with https://'}), 400
+            if key == 'upi_id' and text:
+                from ..services.upi import UPI_ID_RE
+                if not UPI_ID_RE.match(text):
+                    return jsonify({'message': 'Enter a valid UPI ID, e.g. printheaven@okaxis.'}), 400
+            if key == 'upi_enabled':
+                text = 'false' if text.lower() in ('false', '0', 'no', 'off') else 'true'
             rows[key] = (text, 'string')
     for key, (val, typ) in rows.items():
         setting = Setting.query.filter_by(key=key).first()
