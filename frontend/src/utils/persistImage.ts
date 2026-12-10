@@ -1,6 +1,8 @@
 import api from '../services/api'
 
-let storageUnavailable = false
+// Remembered for the browser session so we do not retry an upload the server cannot store.
+const STORAGE_FLAG = 'ph_storage_unavailable'
+let storageUnavailable = (() => { try { return sessionStorage.getItem(STORAGE_FLAG) === '1' } catch { return false } })()
 
 function dataUrlToBlob(dataUrl: string): Blob {
   const [head, body] = dataUrl.split(',')
@@ -30,7 +32,10 @@ export async function persistImage(src: string, name = 'artwork'): Promise<strin
     // Storage not configured, misconfigured or down (any 5xx), or a network
     // hiccup: keep the image inline so the customer's order still goes through.
     if (!status || status >= 500) {
-      if (status === 503) storageUnavailable = true
+      if (status === 503) {
+        storageUnavailable = true
+        try { sessionStorage.setItem(STORAGE_FLAG, '1') } catch { /* ignore */ }
+      }
       return src
     }
     // 4xx = the file itself was rejected (wrong type/too big): tell the customer.

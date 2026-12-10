@@ -315,3 +315,24 @@ def delete_variant(variant_id):
     db.session.delete(variant)
     db.session.commit()
     return jsonify({'message': 'Variant deleted'})
+
+
+@products_bp.route('/sitemap.xml', methods=['GET'])
+def sitemap():
+    """Live sitemap (served at /sitemap.xml): public pages + every active product."""
+    from flask import current_app, Response
+    from xml.sax.saxutils import escape
+    base = (current_app.config.get('FRONTEND_URL') or request.url_root).rstrip('/')
+    if 'localhost' in base and current_app.config.get('IS_PRODUCTION'):
+        base = request.url_root.rstrip('/')
+    pages = ['/', '/shop', '/design-studio', '/design-library', '/about', '/contact', '/track-order',
+             '/shipping', '/privacy', '/terms', '/cancellation-policy']
+    urls = [f'<url><loc>{escape(base + p)}</loc></url>' for p in pages]
+    for p in Product.query.filter(Product.is_active.isnot(False)).order_by(Product.id).all():
+        urls.append(f'<url><loc>{escape(f"{base}/product/{p.id}")}</loc>'
+                    f'<lastmod>{p.updated_at.date().isoformat()}</lastmod></url>')
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + ''.join(urls) + '</urlset>')
+    resp = Response(xml, mimetype='application/xml')
+    resp.headers['Cache-Control'] = 'public, s-maxage=3600, stale-while-revalidate=86400'
+    return resp

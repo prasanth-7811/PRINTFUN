@@ -59,7 +59,12 @@ def create_app(config_name=None):
     jwt.init_app(app)
     _register_jwt_checks()
     migrate.init_app(app, db)
-    cors.init_app(app, resources={r'/api/*': {'origins': '*'}})
+    # The site calls its API on the same origin; only our own domains may call it cross-origin.
+    origins = [o.strip() for o in (os.environ.get('CORS_ORIGINS') or '').split(',') if o.strip()] or [
+        'https://www.printheaven.co.in', 'https://printheaven.co.in',
+        app.config.get('FRONTEND_URL') or 'http://localhost:5173',
+        'http://localhost:5173', 'http://127.0.0.1:5173']
+    cors.init_app(app, resources={r'/api/*': {'origins': origins}})
     # Rate limiting guards every auth endpoint against brute-force attempts.
     limiter.storage_uri = app.config.get('RATELIMIT_STORAGE_URI', 'memory://')
     limiter.enabled = bool(app.config.get('RATELIMIT_ENABLED', True))

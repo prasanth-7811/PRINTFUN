@@ -144,3 +144,18 @@ def test_s3_needs_bucket_and_both_keys(monkeypatch):
     import importlib, os
     src = open(os.path.join(os.path.dirname(__file__), '..', 'app', 'config', 'settings.py'), encoding='utf-8').read()
     assert "os.environ.get('AWS_S3_BUCKET') and os.environ.get('AWS_ACCESS_KEY_ID')" in src
+
+
+def test_sitemap_lists_active_products(client, catalog):
+    r = client.get('/api/products/sitemap.xml')
+    assert r.status_code == 200 and r.mimetype == 'application/xml'
+    body = r.get_data(as_text=True)
+    assert body.startswith('<?xml') and '/shop</loc>' in body
+    assert f'/product/{catalog["adult"].product_id}</loc>' in body
+
+
+def test_cors_only_allows_own_origins(client):
+    ok = client.get('/api/health', headers={'Origin': 'https://www.printheaven.co.in'})
+    assert ok.headers.get('Access-Control-Allow-Origin') == 'https://www.printheaven.co.in'
+    bad = client.get('/api/health', headers={'Origin': 'https://evil.example'})
+    assert bad.headers.get('Access-Control-Allow-Origin') is None
