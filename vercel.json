@@ -19,7 +19,7 @@
     },
     {
       "source": "/sitemap.xml",
-      "destination": "/api/products/sitemap.xml"
+      "destination": "/api/index.py"
     },
     {
       "source": "/((?!api/).*)",

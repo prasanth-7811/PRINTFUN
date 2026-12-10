@@ -147,6 +147,7 @@ def test_s3_needs_bucket_and_both_keys(monkeypatch):
 
 
 def test_sitemap_lists_active_products(client, catalog):
+    assert client.get('/sitemap.xml').status_code == 200
     r = client.get('/api/products/sitemap.xml')
     assert r.status_code == 200 and r.mimetype == 'application/xml'
     body = r.get_data(as_text=True)

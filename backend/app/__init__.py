@@ -95,6 +95,9 @@ def create_app(config_name=None):
 
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(products_bp, url_prefix='/api/products')
+    # Vercel rewrites /sitemap.xml to this function with the original path.
+    from .routes.products import sitemap
+    app.add_url_rule('/sitemap.xml', 'sitemap_root', sitemap)
     app.register_blueprint(cart_bp, url_prefix='/api/cart')
     app.register_blueprint(orders_bp, url_prefix='/api/orders')
     app.register_blueprint(payments_bp, url_prefix='/api/payments')
