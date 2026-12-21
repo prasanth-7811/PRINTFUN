@@ -8,6 +8,8 @@ interface AuthContextType {
   token: string | null
   login: (identifier: string, password: string, remember?: boolean) => Promise<void>
   loginWithOtp: (identifier: string, otp: string) => Promise<void>
+  /** Store a session returned by Google / mobile-code sign-in. */
+  signInWithSession: (token: string, user: User) => Promise<void>
   adminLogin: (email: string, password: string) => Promise<void>
   register: (data: {
     name: string
@@ -108,6 +110,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const signInWithSession = async (newToken: string, newUser: User) => {
+    persist(newToken, newUser)
+    await cartService.getCart().catch(() => {})
+  }
+
   const adminLogin = async (email: string, password: string) => {
     setLoading(true)
     try {
@@ -145,6 +152,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         token,
         login,
         loginWithOtp,
+        signInWithSession,
         adminLogin,
         register,
         logout,
@@ -153,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Server-side role gating is authoritative; this is for UI only.
         isAdmin: user?.role === 'admin',
         isAuthenticated: !!token && !!user,
-        isVerified: !!user?.email_verified,
+        isVerified: !!(user?.email_verified || user?.phone_verified),
         loading,
       }}
     >

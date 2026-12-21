@@ -77,7 +77,7 @@ export default function AccountPage() {
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-zinc-400 truncate">{user?.email}</p>
+                  <p className="text-xs text-zinc-400 truncate">{user?.email || (user?.phone ? `+91 ${user.phone}` : '')}</p>
                 </div>
               </div>
               {!isVerified && (

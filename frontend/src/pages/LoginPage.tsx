@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { AuthLayout, FormField, PasswordField, SubmitButton } from '../components/auth/AuthFields'
 import type { AuthErrorResponse } from '../services/auth'
+import SocialSignIn from '../components/auth/SocialSignIn'
 
 export default function LoginPage() {
   const [identifier, setIdentifier] = useState('')
@@ -14,6 +15,8 @@ export default function LoginPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirect = searchParams.get('redirect') || '/'
+
+  const onSocialDone = useCallback(() => navigate(redirect + (redirect === '/' ? '?loggedin=1' : '')), [navigate, redirect])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -66,6 +69,8 @@ export default function LoginPage() {
           {error}
         </div>
       )}
+
+      <SocialSignIn mode="login" onDone={onSocialDone} />
 
       <form onSubmit={handleSubmit} className="space-y-4">
         <FormField

@@ -107,3 +107,79 @@ def send_sms(to_phone, body):
     # Developer fallback: print to stdout, never fail the flow locally.
     _dev_print(to_phone, body)
     return 'dev'
+
+
+# ---------------------------------------------------------------------------
+# One-time passcodes by SMS (login / sign-up with mobile number)
+# ---------------------------------------------------------------------------
+def otp_provider():
+    """Which provider sends login OTPs (None = not set up; codes are only printed in dev)."""
+    if os.environ.get('FAST2SMS_API_KEY'):
+        return 'fast2sms'
+    if os.environ.get('MSG91_AUTH_KEY') and os.environ.get('MSG91_OTP_TEMPLATE_ID'):
+        return 'msg91'
+    if os.environ.get('TWILIO_ACCOUNT_SID') and os.environ.get('TWILIO_FROM'):
+        return 'twilio'
+    return None
+
+
+def _otp_fast2sms(phone10, code):
+    """Fast2SMS. Default: the 'otp' route with Fast2SMS's pre-approved template
+    (no DLT registration of your own). With FAST2SMS_DLT_TEMPLATE_ID + FAST2SMS_SENDER_ID,
+    uses your own DLT template instead (its single {#var#} receives the code)."""
+    import requests
+    template = os.environ.get('FAST2SMS_DLT_TEMPLATE_ID')
+    sender = os.environ.get('FAST2SMS_SENDER_ID')
+    body = ({'route': 'dlt', 'sender_id': sender, 'message': template,
+             'variables_values': code, 'numbers': phone10, 'flash': '0'}
+            if template and sender else
+            {'route': 'otp', 'variables_values': code, 'numbers': phone10, 'flash': '0'})
+    r = requests.post('https://www.fast2sms.com/dev/bulkV2', data=body, timeout=10,
+                      headers={'authorization': os.environ['FAST2SMS_API_KEY'],
+                               'cache-control': 'no-cache'})
+    try:
+        data = r.json()
+    except ValueError:
+        data = {}
+    if r.status_code >= 400 or data.get('return') is not True:
+        raise SmsError(f'Fast2SMS {r.status_code}: {str(data.get("message") or r.text)[:160]}')
+    return 'fast2sms'
+
+
+def _otp_msg91(phone10, code):
+    """MSG91 SendOTP v5 with your DLT-approved OTP template (variable ##OTP##)."""
+    import requests
+    r = requests.post('https://control.msg91.com/api/v5/otp', timeout=10,
+                      params={'template_id': os.environ['MSG91_OTP_TEMPLATE_ID'],
+                              'mobile': f'91{phone10}', 'otp': code, 'otp_expiry': '10'},
+                      headers={'authkey': os.environ['MSG91_AUTH_KEY'], 'accept': 'application/json'})
+    try:
+        data = r.json()
+    except ValueError:
+        data = {}
+    if r.status_code >= 400 or data.get('type') != 'success':
+        raise SmsError(f'MSG91 {r.status_code}: {str(data.get("message") or r.text)[:160]}')
+    return 'msg91'
+
+
+def send_otp_sms(phone10, code):
+    """Send a 6-digit login code to an Indian 10-digit mobile. Returns the provider used, or 'dev'.
+
+    Raises SmsError when a provider is configured but refuses the message.
+    """
+    text = f'{code} is your PRINTHEAVEN verification code. It is valid for 10 minutes. Do not share it.'
+    provider = otp_provider()
+    try:
+        if provider == 'fast2sms':
+            return _otp_fast2sms(phone10, code)
+        if provider == 'msg91':
+            return _otp_msg91(phone10, code)
+        if provider == 'twilio':
+            _send_twilio(f'+91{phone10}', text)
+            return 'twilio'
+    except SmsError:
+        raise
+    except Exception as exc:
+        raise SmsError(f'SMS delivery failed: {exc}') from exc
+    _dev_print(f'+91{phone10}', text)
+    return 'dev'

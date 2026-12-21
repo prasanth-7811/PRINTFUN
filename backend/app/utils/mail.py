@@ -117,6 +117,9 @@ def send_email(to_addr, subject, html, text=None):
     Raises MailError when a provider is configured but delivery fails, so the
     caller can return a 5xx instead of pretending success.
     """
+    # Never send to internal placeholder addresses (mobile-only accounts) or other .invalid domains.
+    if not to_addr or str(to_addr).strip().lower().endswith('.invalid'):
+        return 'skipped'
     if os.environ.get('RESEND_API_KEY'):
         try:
             _send_resend(to_addr, subject, html, text)

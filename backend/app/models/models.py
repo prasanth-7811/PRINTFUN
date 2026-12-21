@@ -2,6 +2,10 @@ from datetime import datetime, timedelta
 import bcrypt
 from ..extensions import db
 
+# Accounts created with a mobile number only get an internal, undeliverable address
+# (the .invalid TLD can never receive mail) so the unique email column stays filled.
+PHONE_EMAIL_DOMAIN = 'phone.printheaven.invalid'
+
 
 class TimestampMixin:
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -63,8 +67,13 @@ class User(TimestampMixin, db.Model):
         except Exception:
             return False
 
+    @property
+    def has_email(self):
+        return bool(self.email) and not self.email.endswith('@' + PHONE_EMAIL_DOMAIN)
+
     def to_dict(self):
-        return {'id': self.id, 'name': self.name, 'email': self.email,
+        return {'id': self.id, 'name': self.name, 'email': self.email if self.has_email else None,
+                'has_email': self.has_email,
                 'phone': self.phone, 'role': self.role, 'avatar': self.avatar,
                 'email_verified': self.email_verified,
                 'phone_verified': self.phone_verified,

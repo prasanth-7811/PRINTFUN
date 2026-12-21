@@ -603,3 +603,175 @@ def reset_password_with_code():
     user.email_verified = True
     db.session.commit()
     return jsonify({'message': 'PASSWORD RESET SUCCESSFUL'})
+
+
+# --------------------------------------------------------------------------
+# Continue with Google / mobile number + SMS code (both sign in AND sign up)
+# --------------------------------------------------------------------------
+from ..utils import google_auth, sms as sms_util           # noqa: E402
+from ..models.models import PHONE_EMAIL_DOMAIN               # noqa: E402
+
+PHONE_OTP_PURPOSE = 'phone_otp'
+PHONE_OTP_TTL = timedelta(minutes=10)
+PHONE_OTP_MAX_ATTEMPTS = 5
+PHONE_OTP_COOLDOWN = 60
+PHONE_OTP_PER_HOUR = 5
+MOBILE_RE = re.compile(r'^[6-9]\d{9}$')
+
+
+def _signed_in(user, status=200, **extra):
+    user.last_login = datetime.utcnow()
+    db.session.commit()
+    return jsonify({'token': _issue_token(user), 'user': user.to_dict(), **extra}), status
+
+
+@auth_bp.route('/options', methods=['GET'])
+def auth_options():
+    """Public: which sign-in methods are switched on (no secrets)."""
+    resp = jsonify({
+        'google_client_id': google_auth.client_id(),
+        'phone_otp': bool(sms_util.otp_provider()) or bool(current_app.config.get('DEV_RETURN_TOKEN')),
+    })
+    resp.headers['Cache-Control'] = 'public, s-maxage=60'
+    return resp
+
+
+@auth_bp.route('/google', methods=['POST'])
+@limiter.limit('20 per minute')
+def google_sign_in():
+    """Sign in or sign up with a Google ID token. Google has verified the email."""
+    data = request.get_json(silent=True) or {}
+    try:
+        g = google_auth.verify_credential(data.get('credential'))
+    except google_auth.GoogleAuthError as exc:
+        status = 503 if 'not set up' in str(exc) or 'reach Google' in str(exc) else 401
+        return jsonify({'message': str(exc)}), status
+    user = User.query.filter(func.lower(User.email) == g['email']).first()
+    if user is not None:
+        if user.role == 'admin':
+            return jsonify({'message': 'Admin accounts sign in on the admin login page.'}), 403
+        if not user.is_active:
+            return jsonify({'message': 'Your account has been disabled. Contact support.'}), 403
+        user.email_verified = True
+        if not user.avatar and g.get('picture'):
+            user.avatar = g['picture'][:500]
+        return _signed_in(user, provider='google')
+    import secrets
+    user = User(name=(g['name'] or g['email'].split('@')[0])[:120], email=g['email'],
+                password_hash=User.hash_password(secrets.token_urlsafe(32)),
+                role='customer', email_verified=True,
+                avatar=(g.get('picture') or None) and g['picture'][:500])
+    db.session.add(user)
+    db.session.flush()
+    return _signed_in(user, status=201, provider='google', new_user=True)
+
+
+def _clean_mobile(raw):
+    m = normalize_phone(str(raw or ''))
+    return m if MOBILE_RE.match(m) else None
+
+
+def _phone_user(mobile):
+    return (User.query.filter(db.or_(User.phone == mobile, User.phone == f'+91{mobile}',
+                                     User.phone == f'+91 {mobile}', User.phone == f'91{mobile}',
+                                     User.phone == f'0{mobile}'))
+            .order_by(User.id).first())
+
+
+@auth_bp.route('/phone/send', methods=['POST'])
+@limiter.limit('5 per minute')
+def phone_send_code():
+    """Text a 6-digit code to a mobile number (works for new and existing customers)."""
+    data = request.get_json(silent=True) or {}
+    mobile = _clean_mobile(data.get('phone'))
+    if not mobile:
+        return jsonify({'message': 'Enter a valid 10-digit mobile number (starts with 6, 7, 8 or 9).'}), 400
+    dev = bool(current_app.config.get('DEV_RETURN_TOKEN'))
+    if not sms_util.otp_provider() and not dev:
+        return jsonify({'message': 'Sign-in with mobile number is not available yet. Please use Google or email.',
+                        'phone_unavailable': True}), 503
+    user = _phone_user(mobile)
+    if user is not None and user.role == 'admin':
+        return jsonify({'message': 'Admin accounts sign in on the admin login page.'}), 403
+    now = datetime.utcnow()
+    recent = (AuthToken.query.filter_by(purpose=PHONE_OTP_PURPOSE, phone=mobile)
+              .filter(AuthToken.created_at > now - timedelta(hours=1))
+              .order_by(AuthToken.created_at.desc()).all())
+    if recent:
+        wait = int(PHONE_OTP_COOLDOWN - (now - recent[0].created_at).total_seconds())
+        if wait > 0:
+            return _cooldown_response(wait)
+    if len(recent) >= PHONE_OTP_PER_HOUR:
+        return jsonify({'message': 'Too many codes requested for this number. Please try again in an hour.'}), 429
+
+    from ..utils.otp import generate_otp
+    code, code_hash = generate_otp()
+    # Older unused codes for this number stop working.
+    AuthToken.query.filter_by(purpose=PHONE_OTP_PURPOSE, phone=mobile, used_at=None).update({'used_at': now})
+    token = AuthToken(user_id=user.id if user else None, purpose=PHONE_OTP_PURPOSE,
+                      token_hash=AuthToken.generate()[1], phone=mobile, phone_otp_hash=code_hash,
+                      phone_otp_attempts=0, phone_otp_last_sent_at=now, expires_at=now + PHONE_OTP_TTL)
+    db.session.add(token)
+    try:
+        provider = sms_util.send_otp_sms(mobile, code)
+    except sms_util.SmsError as exc:
+        db.session.rollback()
+        current_app.logger.error('OTP SMS failed for ...%s: %s', mobile[-4:], exc)
+        return jsonify({'message': 'We could not send the SMS right now. Please try again in a minute, '
+                                   'or continue with Google or email.'}), 503
+    db.session.commit()
+    resp = {'message': f'We sent a 6-digit code to +91 {mobile[:5]} {mobile[5:]}.',
+            'cooldown_seconds': PHONE_OTP_COOLDOWN, 'phone': mobile}
+    if dev and provider == 'dev':
+        resp['otp'] = code
+    return jsonify(resp), 200
+
+
+@auth_bp.route('/phone/verify', methods=['POST'])
+@limiter.limit('10 per minute')
+def phone_verify_code():
+    """Check the SMS code; sign in, or create the account (name required) for a new number."""
+    from ..utils.otp import verify_tp_otp
+    data = request.get_json(silent=True) or {}
+    mobile = _clean_mobile(data.get('phone'))
+    code = re.sub(r'\D', '', str(data.get('otp') or ''))
+    if not mobile or len(code) != 6:
+        return jsonify({'message': 'Enter the 6-digit code we sent to your mobile.'}), 400
+    now = datetime.utcnow()
+    token = (AuthToken.query.filter_by(purpose=PHONE_OTP_PURPOSE, phone=mobile, used_at=None)
+             .order_by(AuthToken.created_at.desc()).first())
+    if token is None or token.expires_at < now:
+        return jsonify({'message': 'This code has expired. Tap "Resend code" to get a new one.', 'expired': True}), 400
+    if (token.phone_otp_attempts or 0) >= PHONE_OTP_MAX_ATTEMPTS:
+        token.used_at = now
+        db.session.commit()
+        return jsonify({'message': 'Too many incorrect attempts. Please request a new code.', 'expired': True}), 429
+    if not verify_tp_otp(code, token.phone_otp_hash or ''):
+        token.phone_otp_attempts = (token.phone_otp_attempts or 0) + 1
+        db.session.commit()
+        left = max(0, PHONE_OTP_MAX_ATTEMPTS - token.phone_otp_attempts)
+        return jsonify({'message': f'Incorrect code. {left} attempt{"s" if left != 1 else ""} left.',
+                        'mismatch': True, 'attempts_remaining': left}), 401
+
+    user = _phone_user(mobile)
+    if user is not None:
+        if user.role == 'admin':
+            return jsonify({'message': 'Admin accounts sign in on the admin login page.'}), 403
+        if not user.is_active:
+            return jsonify({'message': 'Your account has been disabled. Contact support.'}), 403
+        token.used_at = now
+        user.phone_verified = True
+        return _signed_in(user, provider='phone')
+
+    # New customer: the code is correct but we need their name first (code stays valid).
+    name = (data.get('name') or '').strip()
+    if len(name) < 2:
+        return jsonify({'message': 'Welcome! Enter your name to create your account.', 'needs_name': True}), 422
+    import secrets
+    token.used_at = now
+    user = User(name=name[:120], email=f'{mobile}@{PHONE_EMAIL_DOMAIN}', phone=mobile,
+                password_hash=User.hash_password(secrets.token_urlsafe(32)),
+                role='customer', email_verified=False, phone_verified=True)
+    db.session.add(user)
+    db.session.flush()
+    return _signed_in(user, status=201, provider='phone', new_user=True)

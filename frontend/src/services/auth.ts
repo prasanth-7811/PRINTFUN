@@ -19,7 +19,25 @@ export interface AuthErrorResponse {
   retry_after?: number
 }
 
+export interface AuthOptions { google_client_id: string | null; phone_otp: boolean }
+
 export const authService = {
+  async getOptions() {
+    return (await api.get('/auth/options')).data as AuthOptions
+  },
+
+  async google(credential: string) {
+    return (await api.post('/auth/google', { credential })).data as AuthResponse & { new_user?: boolean }
+  },
+
+  async phoneSend(phone: string) {
+    return (await api.post('/auth/phone/send', { phone })).data as { message: string; cooldown_seconds: number; otp?: string }
+  },
+
+  async phoneVerify(phone: string, otp: string, name?: string) {
+    return (await api.post('/auth/phone/verify', { phone, otp, name })).data as AuthResponse & { new_user?: boolean }
+  },
+
   async register(data: {
     name: string
     email: string

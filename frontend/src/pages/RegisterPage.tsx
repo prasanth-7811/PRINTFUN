@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { AuthLayout, FormField, PasswordField, PasswordStrength, SubmitButton } from '../components/auth/AuthFields'
 import type { AuthErrorResponse } from '../services/auth'
+import SocialSignIn from '../components/auth/SocialSignIn'
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -13,6 +14,7 @@ export default function RegisterPage() {
   const [serverError, setServerError] = useState('')
   const { register, loading } = useAuth()
   const navigate = useNavigate()
+  const onSocialDone = useCallback(() => navigate('/?loggedin=1'), [navigate])
 
   const set = (k: keyof typeof form) => (v: string) => {
     setForm((f) => ({ ...f, [k]: v }))
@@ -71,6 +73,8 @@ export default function RegisterPage() {
           {serverError}
         </div>
       )}
+      <SocialSignIn mode="register" onDone={onSocialDone} />
+
       <form onSubmit={handleSubmit} className="space-y-4">
         <FormField
           id="name"

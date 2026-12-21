@@ -63,7 +63,7 @@ def create_order():
     user = get_current_user()
     if user is None:
         return jsonify({'message': 'Please sign in again.'}), 401
-    if not user.email_verified:
+    if not (user.email_verified or user.phone_verified):
         return jsonify({'message': 'Please verify your email address before placing an order.',
                         'verification_required': True}), 403
     data = request.get_json(silent=True) or {}

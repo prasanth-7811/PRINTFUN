@@ -1,7 +1,9 @@
 export interface User {
   id: number
   name: string
-  email: string
+  /** null for accounts created with a mobile number only */
+  email: string | null
+  has_email?: boolean
   phone?: string
   role: 'customer' | 'admin'
   avatar?: string
