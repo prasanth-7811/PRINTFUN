@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCcw, Minus, Plus, Lock, Unlock } from 'lucide-react'
+import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCw, Minus, Plus, Lock, Unlock, ImagePlus, Sparkles } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { useQuery } from '@tanstack/react-query'
 import TshirtCanvas from '../components/studio/TshirtCanvas'
@@ -442,60 +442,289 @@ export default function DesignStudioPage() {
     }
   }
 
+
   const resetView = () => {
-    const next = []
+    const next: CanvasDesign[] = []
     setDesigns(next); setSelectedId(null)
     pushHistory(view === 'front' ? next : frontDesigns, view === 'back' ? next : backDesigns)
   }
 
   const hasDesigns = frontDesigns.length > 0 || backDesigns.length > 0
 
+  const switchSide = (v: View) => { setView(v); setSelectedId(null) }
+
+  // Size slider for the selected artwork: keeps its centre and shape, stays inside the print area.
+  const resizeSelectedTo = (widthCm: number) => {
+    if (!selected) return
+    const w = widthCm * layout.pxPerCm
+    const h = w * (selected.height / selected.width)
+    const cx = selected.x + selected.width / 2, cy = selected.y + selected.height / 2
+    const box = clampDesignToArea(activeArea, { x: cx - w / 2, y: cy - h / 2, width: w, height: h })
+    updateDesign(selected.id, selected.type === 'text'
+      ? { ...box, fontSize: (selected.fontSize || 24) * (box.width / selected.width) }
+      : box)
+  }
+  const centreSelected = () => {
+    if (!selected) return
+    updateDesign(selected.id, {
+      x: activeArea.x + (activeArea.width - selected.width) / 2,
+      y: activeArea.y + (activeArea.height - selected.height) / 2,
+    })
+  }
+  // Largest width the selected artwork can have at its current shape.
+  const maxWidthCm = selected
+    ? Math.min(activeAreaCm.width, activeAreaCm.height * (selected.width / selected.height))
+    : activeAreaCm.width
+
+  const printCost = printCharge(storeSettings, printOptionId) ?? 0
+  const perPiece = unitPrice + printCost
+  const orderTotal = perPiece * Math.max(totalQty, 1) + (courierCharge ?? 0)
+  const blockedReason = !buyable
+    ? (variant?.audience === 'kids' ? 'Contact us for kids pricing' : 'This item is coming soon')
+    : !hasDesigns ? 'Add a photo or text in step 3' : totalQty === 0 ? 'Choose a size in step 5' : ''
+
+  const TEXT_SWATCHES = ['#000000', '#ffffff', '#dc2626', '#2563eb', '#16a34a', '#eab308', '#7c3aed', '#ec4899']
+
+  const step = (n: number, title: string, done: boolean, summary?: string) => (
+    <div className="flex items-center gap-3 mb-3">
+      <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${done ? 'bg-black text-white' : 'bg-zinc-100 text-zinc-600'}`}>{n}</span>
+      <h2 className="font-semibold text-zinc-900">{title}</h2>
+      {summary && <span className="ml-auto text-sm text-zinc-500 truncate">{summary}</span>}
+    </div>
+  )
+
+  const addToCartButton = (cls: string) => (
+    <button onClick={handleAddToCart} disabled={addingToCart || !!blockedReason}
+      className={`bg-black text-white rounded-xl font-bold text-sm hover:bg-zinc-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 ${cls}`}>
+      {addingToCart
+        ? <><span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Adding…</>
+        : <><ShoppingCart size={16} /> Add to Cart</>}
+    </button>
+  )
+
   return (
-    <div className="min-h-screen bg-zinc-50">
-      <div className="bg-white border-b border-zinc-100 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-y-2 sticky top-16 z-20">
-        <div className="flex items-center gap-3">
-          <h1 className="font-black text-lg whitespace-nowrap">Design Studio</h1>
-          <div className="flex items-center gap-1 bg-zinc-100 rounded-xl px-2 py-1">
-            {(['front', 'back'] as const).map(v => (
-              <button key={v} onClick={() => { setView(v); setSelectedId(null) }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all ${view === v ? 'bg-black text-white' : 'text-zinc-500 hover:text-zinc-700'}`}>
-                {v}
-              </button>
-            ))}
+    <div className="min-h-screen bg-zinc-50 pb-24 lg:pb-0">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_420px] gap-6 [&>*]:min-w-0">
+
+          {/* ---------- Preview ---------- */}
+          <div className="lg:sticky lg:top-20 self-start space-y-3">
+            <div className="bg-white rounded-2xl border border-zinc-100 p-3 sm:p-5">
+              <div className="flex items-center gap-2 mb-3">
+                <div className="flex gap-1 bg-zinc-100 rounded-xl p-1" role="tablist" aria-label="Side">
+                  {(['front', 'back'] as const).map(v => (
+                    <button key={v} role="tab" aria-selected={view === v} onClick={() => switchSide(v)}
+                      className={`px-4 py-2 rounded-lg text-sm font-semibold capitalize ${view === v ? 'bg-white shadow-sm text-black' : 'text-zinc-500 hover:text-zinc-800'}`}>
+                      {v}{(v === 'front' ? frontDesigns : backDesigns).length > 0 && <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-green-500 align-middle" />}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={() => setMode(mode === '3d' ? '2d' : '3d')}
+                  className="px-3 py-2 rounded-xl text-sm font-semibold border border-zinc-200 hover:bg-zinc-50">
+                  {mode === '3d' ? 'Edit' : '3D view'}
+                </button>
+                <div className="ml-auto flex items-center">
+                  <button onClick={undo} disabled={historyIdx <= 0} className="p-2.5 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Undo" aria-label="Undo"><Undo2 size={18} /></button>
+                  <button onClick={redo} disabled={historyIdx >= history.length - 1} className="p-2.5 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Redo" aria-label="Redo"><Redo2 size={18} /></button>
+                </div>
+              </div>
+
+              <div className="mx-auto max-w-md">
+                {mode === '3d' ? (
+                  <Suspense fallback={<div className="aspect-[4/5] w-full rounded-2xl bg-zinc-100 animate-pulse flex items-center justify-center text-xs text-zinc-500">Loading 3D view…</div>}>
+                    <Viewer3DPanel ref={viewer3dRef} productType={product?.type} colourHex={colour.hex}
+                      spec={spec} layout={layout} frontArea={frontArea} backArea={backArea} frontZone={frontZone}
+                      frontDesigns={frontDesigns} backDesigns={backDesigns} onUnavailable={() => setMode('2d')} />
+                    <p className="text-xs text-zinc-500 mt-2 text-center">Drag to turn the garment. Tap "Edit" to change your design.</p>
+                  </Suspense>
+                ) : (
+                  <TshirtCanvas layout={layout} area={activeArea} areaCm={activeAreaCm} zoneLabel={zoneLabel}
+                    designs={designs} selectedId={selectedId} tshirtColour={colour.hex} view={view}
+                    onSelect={setSelectedId} onCommit={commitDesign} onDelete={() => deleteSelected()} />
+                )}
+              </div>
+              {mode === '2d' && !designs.length && (
+                <p className="text-center text-sm text-zinc-500 mt-2">Add a photo or text in step 3. It goes inside the dotted print area.</p>
+              )}
+              {mode === '2d' && designs.length > 0 && !selected && (
+                <p className="text-center text-sm text-zinc-500 mt-2">Tap your design to move, resize or rotate it.</p>
+              )}
+            </div>
+
+            {/* Selected design controls */}
+            {selected && mode === '2d' && (
+              <div className="bg-white rounded-2xl border border-zinc-100 p-4 space-y-3" data-testid="selected-controls">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-zinc-900">{selected.type === 'text' ? 'Edit text' : 'Adjust photo'}</h3>
+                  <div className="ml-auto flex items-center gap-1">
+                    <button onClick={centreSelected} className="px-3 py-2 rounded-lg text-xs font-medium border border-zinc-200 hover:bg-zinc-50">Centre</button>
+                    <button onClick={() => rotateDesign(selected.id, ((selected.rotation || 0) + 90 + 180) % 360 - 180)} className="p-2 rounded-lg border border-zinc-200 hover:bg-zinc-50" title="Rotate 90°" aria-label="Rotate 90 degrees"><RotateCw size={16} /></button>
+                    <button onClick={duplicateSelected} className="p-2 rounded-lg border border-zinc-200 hover:bg-zinc-50" title="Duplicate" aria-label="Duplicate"><Copy size={16} /></button>
+                    <button onClick={deleteSelected} className="p-2 rounded-lg border border-red-200 text-red-600 hover:bg-red-50" title="Remove" aria-label="Remove design"><Trash2 size={16} /></button>
+                  </div>
+                </div>
+
+                {selected.type === 'text' && (
+                  <>
+                    <input value={selected.text || ''} aria-label="Text"
+                      onChange={e => e.target.value.trim() && updateDesign(selected.id, { text: e.target.value })}
+                      className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                    <div className="flex gap-2">
+                      <select value={selected.fontFamily} onChange={e => updateDesign(selected.id, { fontFamily: e.target.value })}
+                        aria-label="Font" className="flex-1 px-3 py-2 border border-zinc-200 rounded-xl text-sm bg-white">
+                        {FONTS.map(f => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
+                      </select>
+                      <button onClick={() => updateDesign(selected.id, { fontWeight: selected.fontWeight === 'bold' ? 'normal' : 'bold' })}
+                        className={`px-4 rounded-xl border text-sm font-bold ${selected.fontWeight === 'bold' ? 'bg-black text-white border-black' : 'border-zinc-200'}`} aria-pressed={selected.fontWeight === 'bold'}>B</button>
+                    </div>
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Text colour">
+                      {TEXT_SWATCHES.map(c => (
+                        <button key={c} onClick={() => updateDesign(selected.id, { color: c })} aria-label={`Colour ${c}`}
+                          className={`w-8 h-8 rounded-full border-2 ${selected.color === c ? 'border-black ring-2 ring-offset-1 ring-black' : 'border-zinc-200'}`} style={{ background: c }} />
+                      ))}
+                      <input type="color" value={selected.color || '#000000'} onChange={e => updateDesign(selected.id, { color: e.target.value })}
+                        aria-label="Custom colour" className="w-8 h-8 rounded-full border border-zinc-200 cursor-pointer" />
+                    </div>
+                  </>
+                )}
+
+                <div>
+                  <div className="flex justify-between text-xs text-zinc-500 mb-1">
+                    <label htmlFor="sel-size">Size</label>
+                    <span>{getDimensionsCm(selected).width.toFixed(1)} × {getDimensionsCm(selected).height.toFixed(1)} cm</span>
+                  </div>
+                  <input id="sel-size" type="range" min={2} max={Math.max(2.5, +maxWidthCm.toFixed(1))} step={0.1}
+                    value={Math.min(getDimensionsCm(selected).width, maxWidthCm)}
+                    onChange={e => resizeSelectedTo(Number(e.target.value))} className="w-full accent-black" />
+                </div>
+                <div>
+                  <div className="flex justify-between text-xs text-zinc-500 mb-1">
+                    <label htmlFor="sel-rot">Rotate</label><span>{Math.round(selected.rotation || 0)}°</span>
+                  </div>
+                  <input id="sel-rot" type="range" min={-180} max={180} value={selected.rotation || 0}
+                    onChange={e => rotateDesign(selected.id, Number(e.target.value))} className="w-full accent-black" />
+                </div>
+
+                {selected.type === 'image' && selected.originalWidth && (
+                  <QualityIndicator widthCm={getDimensionsCm(selected).width} heightCm={getDimensionsCm(selected).height}
+                    originalWidth={selected.originalWidth} originalHeight={selected.originalHeight || selected.originalWidth} />
+                )}
+
+                {selected.type === 'image' && (
+                  <details className="text-sm">
+                    <summary className="cursor-pointer text-zinc-600 select-none">Exact size in cm</summary>
+                    <div className="mt-2 space-y-2">
+                      <button onClick={() => setLockAspect(!lockAspect)}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium ${lockAspect ? 'bg-black text-white' : 'border border-zinc-200 text-zinc-600'}`}>
+                        {lockAspect ? <Lock size={12} /> : <Unlock size={12} />} Keep shape
+                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['width', 'height'] as const).map(dim => (
+                          <div key={dim}>
+                            <label className="text-xs text-zinc-400 mb-1 block capitalize">{dim} (max {dim === 'width' ? MAX_PRINT_WIDTH_CM : MAX_PRINT_HEIGHT_CM} cm)</label>
+                            <input type="number" value={getDimensionsCm(selected)[dim].toFixed(1)}
+                              onChange={e => handleDimensionChange(dim, e.target.value)} step="0.5" min="1"
+                              max={dim === 'width' ? MAX_PRINT_WIDTH_CM : MAX_PRINT_HEIGHT_CM}
+                              className="w-full px-2 py-1.5 border border-zinc-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1 sm:gap-2 ml-auto">
-          <button onClick={undo} disabled={historyIdx <= 0} className="p-2 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Undo"><Undo2 size={16} /></button>
-          <button onClick={redo} disabled={historyIdx >= history.length - 1} className="p-2 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Redo"><Redo2 size={16} /></button>
-          {selectedId && (
-            <>
-              <button onClick={duplicateSelected} className="p-2 rounded-lg hover:bg-zinc-100" title="Duplicate"><Copy size={16} /></button>
-              <button onClick={deleteSelected} className="p-2 rounded-lg hover:bg-red-50 text-red-500" title="Delete"><Trash2 size={16} /></button>
-              <button onClick={resetView} className="p-2 rounded-lg hover:bg-zinc-100" title="Clear this side">Clear</button>
-            </>
-          )}
-        </div>
-      </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)_300px] gap-6 [&>*]:min-w-0">
-
-          {/* Left Panel */}
+          {/* ---------- Steps ---------- */}
           <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-zinc-100 p-4">
-              <div className="flex gap-1 bg-zinc-100 p-1 rounded-xl mb-4">
-                {(['upload', 'library', 'text'] as const).map(t => (
+            <div className="bg-white rounded-2xl border border-zinc-100 p-5">
+              <p className="text-xs font-semibold text-zinc-500 uppercase tracking-wide">Customise</p>
+              <h1 className="text-xl sm:text-2xl font-black text-zinc-900 mt-1">{product?.name || 'Your custom T-shirt'}</h1>
+              <div className="flex items-baseline gap-2 mt-2">
+                <span className="text-2xl font-black">₹{perPiece}</span>
+                <span className="text-sm text-zinc-500">per piece{printCost > 0 ? ' incl. printing' : ''} · + ₹{courierCharge ?? 0} courier</span>
+              </div>
+              {variant && <p className="text-xs text-zinc-400 mt-1">{variant.name} · {variant.audience === 'kids' ? 'Kids' : 'Adults'}{variant.gsm ? ` · ${variant.gsm} GSM` : ''}</p>}
+            </div>
+
+            {/* 1. Product */}
+            {studioProducts.length > 0 && (
+              <section className="bg-white rounded-2xl border border-zinc-100 p-5">
+                {step(1, 'Choose product', !!product, product?.type)}
+                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Product">
+                  {studioProducts.map(p => (
+                    <button key={p.id} role="radio" aria-checked={product?.id === p.id} onClick={() => chooseProduct(String(p.id))}
+                      className={`text-left p-3 rounded-xl border-2 text-sm transition-colors ${product?.id === p.id ? 'border-black bg-zinc-50' : 'border-zinc-100 hover:border-zinc-300'}`}>
+                      <span className="font-semibold text-zinc-900 block leading-tight">{p.name}</span>
+                      <span className="text-xs text-zinc-500">from ₹{p.base_price}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {/* 2. Colour */}
+            <section className="bg-white rounded-2xl border border-zinc-100 p-5">
+              {step(2, 'Colour', true, colour.name)}
+              <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Colour">
+                {productColours.map(c => (
+                  <button key={c.name} role="radio" aria-checked={colour.name === c.name} onClick={() => setColour(c)} title={c.name} aria-label={c.name}
+                    className={`w-10 h-10 rounded-full border-2 transition-all ${colour.name === c.name ? 'border-black ring-2 ring-offset-2 ring-black' : 'border-zinc-200 hover:border-zinc-400'}`}
+                    style={{ background: c.hex }} />
+                ))}
+              </div>
+            </section>
+
+            {/* 3. Design */}
+            <section className="bg-white rounded-2xl border border-zinc-100 p-5">
+              {step(3, 'Add your design', hasDesigns, hasDesigns ? `Front ${frontDesigns.length} · Back ${backDesigns.length}` : undefined)}
+              <div className="flex gap-1 bg-zinc-100 rounded-xl p-1 mb-3" role="tablist" aria-label="Print side">
+                {(['front', 'back'] as const).map(v => (
+                  <button key={v} role="tab" aria-selected={view === v} onClick={() => switchSide(v)}
+                    className={`flex-1 py-2 rounded-lg text-sm font-semibold ${view === v ? 'bg-white shadow-sm text-black' : 'text-zinc-500'}`}>
+                    {v === 'front' ? 'Front side' : 'Back side'}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-1 mb-3">
+                {(['upload', 'text', 'library'] as const).map(t => (
                   <button key={t} onClick={() => setActiveTab(t)}
-                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium capitalize transition-all ${activeTab === t ? 'bg-white text-black shadow-sm' : 'text-zinc-500 hover:text-zinc-700'}`}>
-                    {t === 'upload' ? 'Upload' : t === 'library' ? 'Library' : 'Text'}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-medium border-2 ${activeTab === t ? 'border-black text-black' : 'border-zinc-100 text-zinc-600 hover:border-zinc-300'}`}>
+                    {t === 'upload' ? <><ImagePlus size={16} /> Photo</> : t === 'text' ? <><Type size={16} /> Text</> : <><Sparkles size={16} /> Designs</>}
                   </button>
                 ))}
               </div>
 
               {activeTab === 'upload' && <UploadPanel onUpload={handleUpload} />}
 
+              {activeTab === 'text' && (
+                <div className="space-y-3">
+                  <input value={textInput} onChange={e => setTextInput(e.target.value)} placeholder="Type your text" aria-label="Your text" maxLength={60}
+                    className="w-full px-3 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
+                  <div className="flex gap-2">
+                    <select value={textFont} onChange={e => setTextFont(e.target.value)} aria-label="Font"
+                      className="flex-1 px-3 py-2 border border-zinc-200 rounded-xl text-sm bg-white">
+                      {FONTS.map(f => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
+                    </select>
+                    <button onClick={() => setTextWeight(textWeight === 'bold' ? 'normal' : 'bold')} aria-pressed={textWeight === 'bold'}
+                      className={`px-4 rounded-xl border text-sm font-bold ${textWeight === 'bold' ? 'bg-black text-white border-black' : 'border-zinc-200'}`}>B</button>
+                  </div>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Text colour">
+                    {TEXT_SWATCHES.map(c => (
+                      <button key={c} onClick={() => { textColorTouched.current = true; setTextColor(c) }} aria-label={`Colour ${c}`}
+                        className={`w-8 h-8 rounded-full border-2 ${textColorTouched.current && textColor === c ? 'border-black ring-2 ring-offset-1 ring-black' : 'border-zinc-200'}`} style={{ background: c }} />
+                    ))}
+                  </div>
+                  <button onClick={addText} disabled={!textInput.trim()}
+                    className="w-full py-3 bg-black text-white rounded-xl text-sm font-semibold hover:bg-zinc-800 disabled:opacity-40 flex items-center justify-center gap-2">
+                    <Type size={14} /> Add text to {view}
+                  </button>
+                </div>
+              )}
+
               {activeTab === 'library' && (
-                <div className="grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
+                <div className="grid grid-cols-3 gap-2">
                   {[
                     'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=200&q=80',
                     'https://images.unsplash.com/photo-1571945153237-4929e783af4a?w=200&q=80',
@@ -505,8 +734,8 @@ export default function DesignStudioPage() {
                     'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=200&q=80',
                   ].map((src, i) => (
                     <button key={i} onClick={() => addLibraryImage(src)} disabled={libraryLoading === src}
-                      aria-label={`Add library design ${i + 1}`}
-                      className="relative aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-black transition-colors bg-zinc-50">
+                      aria-label={`Add ready design ${i + 1}`}
+                      className="relative aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-black bg-zinc-50">
                       <img src={src} alt="" loading="lazy" className="w-full h-full object-contain" />
                       {libraryLoading === src && <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs font-semibold">Adding…</span>}
                     </button>
@@ -514,307 +743,75 @@ export default function DesignStudioPage() {
                 </div>
               )}
 
-              {activeTab === 'text' && (
-                <div className="space-y-3">
-                  <input value={textInput} onChange={e => setTextInput(e.target.value)} placeholder="Enter text..."
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
-                  <select value={textFont} onChange={e => setTextFont(e.target.value)}
-                    className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-sm focus:outline-none">
-                    {FONTS.map(f => <option key={f} value={f}>{f}</option>)}
-                  </select>
-                  <div className="flex gap-2">
-                    <div className="flex-1">
-                      <label className="text-xs text-zinc-400 mb-1 block">Size</label>
-                      <input type="number" value={textSize} onChange={e => setTextSize(Number(e.target.value))} min={10} max={120}
-                        className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-sm focus:outline-none" />
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 mb-1 block">Color</label>
-                      <input type="color" value={textColor} onChange={e => { textColorTouched.current = true; setTextColor(e.target.value) }}
-                        className="w-10 h-10 rounded-xl border border-zinc-200 cursor-pointer" />
-                    </div>
-                  </div>
-                  <div className="flex gap-1">
-                    {['normal', 'bold'].map(w => (
-                      <button key={w} onClick={() => setTextWeight(w)}
-                        className={`flex-1 py-1.5 text-xs rounded-lg border transition-colors ${textWeight === w ? 'bg-black text-white border-black' : 'border-zinc-200 hover:bg-zinc-50'}`}>
-                        {w === 'bold' ? 'Bold' : 'Normal'}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-1">
-                    {['left', 'center', 'right'].map(a => (
-                      <button key={a} onClick={() => setTextAlign(a as 'left' | 'center' | 'right')}
-                        className={`flex-1 py-1.5 text-xs rounded-lg border transition-colors ${textAlign === a ? 'bg-black text-white border-black' : 'border-zinc-200 hover:bg-zinc-50'}`}
-                        title={a}>
-                        {a === 'left' ? '◧' : a === 'center' ? '◨' : '◩'}
-                      </button>
-                    ))}
-                  </div>
-                  <div>
-                    <label className="text-xs text-zinc-400 mb-1 block">Letter Spacing: {letterSpacing}px</label>
-                    <input type="range" min={-2} max={20} value={letterSpacing}
-                      onChange={e => setLetterSpacing(Number(e.target.value))}
-                      className="w-full accent-black" />
-                  </div>
-                  <button onClick={addText} className="w-full py-2.5 bg-black text-white rounded-xl text-sm font-semibold hover:bg-zinc-800 transition-colors flex items-center justify-center gap-2">
-                    <Type size={14} /> Add Text
-                  </button>
+              {designs.length > 0 && (
+                <div className="mt-3 pt-3 border-t border-zinc-100 flex items-center justify-between text-sm">
+                  <span className="text-zinc-600">{designs.length} item{designs.length > 1 ? 's' : ''} on the {view}</span>
+                  <button onClick={resetView} className="text-red-600 font-medium hover:underline">Clear {view}</button>
                 </div>
               )}
-            </div>
+            </section>
 
-            {selected && selected.type === 'image' && (
-              <div className="bg-white rounded-2xl border border-zinc-100 p-4 space-y-3">
-                <h4 className="text-sm font-semibold text-zinc-900">Design Controls</h4>
-                
-                {/* Rotation */}
-                <div>
-                  <label className="text-xs text-zinc-400 mb-1 block">Rotation: {selected.rotation}°</label>
-                  <div className="flex gap-2">
-                    <input type="range" min={-180} max={180} value={selected.rotation}
-                      onChange={e => rotateDesign(selectedId!, Number(e.target.value))}
-                      className="flex-1 accent-black" />
-                    <input type="number" value={selected.rotation} onChange={e => rotateDesign(selectedId!, Number(e.target.value))}
-                      min={-180} max={180} step={15}
-                      className="w-20 px-2 py-1.5 border border-zinc-200 rounded-lg text-xs text-center focus:outline-none" />
-                  </div>
-                  <div className="flex gap-1 mt-1">
-                    {[-90, -45, 0, 45, 90, 180].map(a => (
-                      <button key={a} onClick={() => rotateDesign(selectedId!, a)}
-                        className={`flex-1 py-1 text-xs rounded-lg border transition-colors ${selected.rotation === a ? 'bg-black text-white border-black' : 'border-zinc-200 hover:bg-zinc-50'}`}>
-                        {a}°
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Manual Dimensions */}
-                <div className="border-t border-zinc-100 pt-3">
-                  <h5 className="text-xs font-semibold text-zinc-900 mb-2">Dimensions (cm)</h5>
-                  <div className="flex items-center gap-2 mb-2">
-                    <button onClick={() => setLockAspect(!lockAspect)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${lockAspect ? 'bg-black text-white' : 'border border-zinc-200 text-zinc-600 hover:bg-zinc-50'}`}>
-                      {lockAspect ? <Lock size={12} /> : <Unlock size={12} />}
-                      <span>Lock Aspect</span>
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-xs text-zinc-400 mb-1 block">Width (cm)</label>
-                      <input type="number" value={getDimensionsCm(selected).width.toFixed(1)}
-                        onChange={e => handleDimensionChange('width', e.target.value)}
-                        step="0.5" min="1" max={MAX_PRINT_WIDTH_CM}
-                        className="w-full px-2 py-1.5 border border-zinc-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-black" />
-                      <p className="text-xs text-zinc-400 mt-0.5">Max: {MAX_PRINT_WIDTH_CM} cm</p>
-                    </div>
-                    <div>
-                      <label className="text-xs text-zinc-400 mb-1 block">Height (cm)</label>
-                      <input type="number" value={getDimensionsCm(selected).height.toFixed(1)}
-                        onChange={e => handleDimensionChange('height', e.target.value)}
-                        step="0.5" min="1" max={MAX_PRINT_HEIGHT_CM}
-                        className="w-full px-2 py-1.5 border border-zinc-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-black" />
-                      <p className="text-xs text-zinc-400 mt-0.5">Max: {MAX_PRINT_HEIGHT_CM} cm</p>
-                    </div>
-                  </div>
-                </div>
-
-                {selected.originalWidth && (
-                  <QualityIndicator
-                    widthCm={getDimensionsCm(selected).width} heightCm={getDimensionsCm(selected).height}
-                    originalWidth={selected.originalWidth}
-                    originalHeight={selected.originalHeight || selected.originalWidth}
-                  />
-                )}
+            {/* 4. Print option */}
+            <section className="bg-white rounded-2xl border border-zinc-100 p-5">
+              {step(4, 'Print type', hasDesigns, hasDesigns ? PRINT_OPTIONS.find(o => o.id === printOptionId)?.label : undefined)}
+              <div className="space-y-2" role="radiogroup" aria-label="Print type">
+                {PRINT_OPTIONS.filter(o => o.id !== 'none').map(opt => {
+                  const charge = printCharge(storeSettings, opt.id)
+                  return (
+                    <label key={opt.id} className={`flex items-center justify-between p-3 rounded-xl border-2 cursor-pointer ${printOptionId === opt.id ? 'border-black bg-zinc-50' : 'border-zinc-100 hover:border-zinc-300'}`}>
+                      <span className="flex items-center gap-2.5">
+                        <input type="radio" name="printOption" value={opt.id} checked={printOptionId === opt.id}
+                          onChange={() => setPrintOptionId(opt.id as PrintOptionId)} className="accent-black" />
+                        <span className="text-sm font-medium text-zinc-800">{opt.label}</span>
+                      </span>
+                      <span className="text-sm font-semibold text-zinc-700">{charge === null ? '…' : `+₹${charge}`}</span>
+                    </label>
+                  )
+                })}
               </div>
-            )}
+            </section>
 
-            {selected && selected.type === 'text' && (
-              <div className="bg-white rounded-2xl border border-zinc-100 p-4 space-y-3">
-                <h4 className="text-sm font-semibold text-zinc-900">Text Controls</h4>
-                <div>
-                  <label className="text-xs text-zinc-400 mb-1 block">Font Size: {selected.fontSize}px</label>
-                  <input type="range" min={10} max={120} value={selected.fontSize}
-                    onChange={e => updateDesign(selectedId!, { fontSize: Number(e.target.value) })}
-                    className="w-full accent-black" />
-                </div>
-                <div>
-                  <label className="text-xs text-zinc-400 mb-1 block">Letter Spacing: {selected.letterSpacing || 0}px</label>
-                  <input type="range" min={-2} max={20} value={selected.letterSpacing || 0}
-                    onChange={e => updateDesign(selectedId!, { letterSpacing: Number(e.target.value) })}
-                    className="w-full accent-black" />
-                </div>
-                <div className="flex gap-1">
-                  {['left', 'center', 'right'].map(a => (
-                    <button key={a} onClick={() => updateDesign(selectedId!, { textAlign: a })}
-                      className={`flex-1 py-1.5 text-xs rounded-lg border transition-colors ${selected.textAlign === a ? 'bg-black text-white border-black' : 'border-zinc-200 hover:bg-zinc-50'}`}>
-                      {a === 'left' ? '◧' : a === 'center' ? '◨' : '◩'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Center Canvas */}
-          <div className="flex flex-col items-center gap-4">
-            <div className="bg-white rounded-3xl border border-zinc-100 p-6 w-full max-w-sm shadow-sm">
-              <div className="grid grid-cols-2 gap-1 bg-zinc-100 rounded-xl p-1 mb-4" role="tablist" aria-label="Editor mode">
-                {(['2d', '3d'] as const).map(m => (
-                  <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
-                    className={`py-1.5 text-xs font-semibold rounded-lg transition-colors ${mode === m ? 'bg-white shadow-sm text-zinc-900' : 'text-zinc-500 hover:text-zinc-800'}`}>
-                    {m === '2d' ? 'Edit (2D)' : '3D Preview'}
-                  </button>
-                ))}
-              </div>
-              {mode === '3d' ? (
-                <Suspense fallback={<div className="aspect-[4/5] w-full rounded-2xl bg-zinc-100 animate-pulse flex items-center justify-center text-xs text-zinc-500">Loading 3D studio…</div>}>
-                  <Viewer3DPanel ref={viewer3dRef} productType={product?.type} colourHex={colour.hex}
-                    spec={spec} layout={layout} frontArea={frontArea} backArea={backArea} frontZone={frontZone}
-                    frontDesigns={frontDesigns} backDesigns={backDesigns} onUnavailable={() => setMode('2d')} />
-                  <p className="text-xs text-zinc-500 mt-2">Use the tools on the left to move, resize or rotate artwork. The 3D view updates instantly.</p>
-                </Suspense>
-              ) : (
-              <TshirtCanvas
-                layout={layout}
-                area={activeArea}
-                areaCm={activeAreaCm}
-                zoneLabel={zoneLabel}
-                designs={designs}
-                selectedId={selectedId}
-                tshirtColour={colour.hex}
-                view={view}
-                onSelect={setSelectedId}
-                onCommit={commitDesign}
-                onDelete={() => deleteSelected()}
-              />
-              )}
-            </div>
-
-            {/* Garment Selector (live catalogue) */}
-            {studioProducts.length > 0 && (
-              <div className="bg-white rounded-2xl border border-zinc-100 p-4 w-full max-w-sm">
-                <label htmlFor="studio-garment" className="text-xs font-semibold text-zinc-500 mb-2 uppercase tracking-wide block">Garment</label>
-                <select id="studio-garment" value={product?.id ?? ''} onChange={e => chooseProduct(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-sm bg-white focus:outline-none focus:ring-2 focus:ring-black">
-                  {studioProducts.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </div>
-            )}
-
-            {/* Colour Selector */}
-
-            <div className="bg-white rounded-2xl border border-zinc-100 p-4 w-full max-w-sm">
-              <p className="text-xs font-semibold text-zinc-500 mb-3 uppercase tracking-wide">
-                {product ? `${product.name} — Colour` : 'T-Shirt Colour'}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {productColours.map(c => (
-                  <button key={c.name} onClick={() => setColour(c)} title={c.name}
-                    className={`w-8 h-8 rounded-full border-2 transition-all ${colour.name === c.name ? 'border-black scale-110' : 'border-zinc-200 hover:border-zinc-400'}`}
-                    style={{ background: c.hex }} />
-                ))}
-              </div>
-              <p className="text-xs text-zinc-400 mt-2">{colour.name}</p>
-              {variant && (
-                <p className="text-xs text-zinc-400 mt-1">{variant.name} · {variant.audience === 'kids' ? 'Kids' : 'Adults'}</p>
-              )}
-            </div>
-          </div>
-
-          {/* Right Panel */}
-          <div className="space-y-4">
-            <div className="bg-white rounded-2xl border border-zinc-100 p-4">
-              <h3 className="font-semibold text-sm text-zinc-900 mb-3">Sizes & Quantities</h3>
-              <div className="space-y-2">
+            {/* 5. Sizes */}
+            <section className="bg-white rounded-2xl border border-zinc-100 p-5">
+              {step(5, 'Size & quantity', totalQty > 0, totalQty > 0 ? `${totalQty} piece${totalQty > 1 ? 's' : ''}` : undefined)}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {productSizes.map(size => {
                   const qty = sizeQty[size] || 0
                   return (
-                    <div key={size} className={`flex items-center justify-between p-2.5 rounded-xl border transition-colors ${qty > 0 ? 'border-black bg-zinc-50' : 'border-zinc-100'}`}>
-                      <span className="text-sm font-semibold w-10">{size}</span>
-                      <div className="flex items-center gap-2">
-                        <button onClick={() => setSizeQty(p => ({ ...p, [size]: Math.max(0, (p[size] || 0) - 1) }))} className="w-6 h-6 rounded-lg border border-zinc-200 flex items-center justify-center text-sm font-bold hover:bg-zinc-100"><Minus size={12} /></button>
-                        <span className="w-5 text-center text-sm font-semibold">{qty}</span>
-                        <button onClick={() => setSizeQty(p => ({ ...p, [size]: (p[size] || 0) + 1 }))} className="w-6 h-6 rounded-lg border border-zinc-200 flex items-center justify-center text-sm font-bold hover:bg-zinc-100"><Plus size={12} /></button>
+                    <div key={size} className={`flex items-center justify-between p-2 rounded-xl border-2 ${qty > 0 ? 'border-black bg-zinc-50' : 'border-zinc-100'}`}>
+                      <span className="text-sm font-bold pl-1">{size}</span>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => setSizeQty(p => ({ ...p, [size]: Math.max(0, (p[size] || 0) - 1) }))} aria-label={`Fewer ${size}`}
+                          disabled={qty === 0} className="w-8 h-8 rounded-lg border border-zinc-200 flex items-center justify-center hover:bg-zinc-100 disabled:opacity-30"><Minus size={14} /></button>
+                        <span className="w-6 text-center text-sm font-semibold" aria-label={`${size} quantity`}>{qty}</span>
+                        <button onClick={() => setSizeQty(p => ({ ...p, [size]: (p[size] || 0) + 1 }))} aria-label={`More ${size}`}
+                          className="w-8 h-8 rounded-lg border border-zinc-200 flex items-center justify-center hover:bg-zinc-100"><Plus size={14} /></button>
                       </div>
                     </div>
                   )
                 })}
               </div>
-              {totalQty > 0 && <p className="text-xs text-zinc-500 mt-2 font-medium">Total: {totalQty} piece{totalQty > 1 ? 's' : ''}</p>}
-              {!buyable && (
-                <p className="text-xs text-amber-600 mt-2 font-medium">
-                  {variant?.audience === 'kids'
-                    ? 'Contact for Kids Pricing — this variant cannot be checked out yet.'
-                    : 'This variant is coming soon.'}
-                </p>
-              )}
+            </section>
+
+            {/* Summary */}
+            <PricePanel basePrice={unitPrice} printOptionId={printOptionId} printCost={printCost}
+              totalQty={totalQty} courierCharge={courierCharge ?? 0} couponDiscount={0} />
+            <div className="hidden lg:block space-y-2">
+              {addToCartButton('w-full py-4')}
+              {blockedReason && <p className="text-sm text-zinc-500 text-center">{blockedReason}</p>}
             </div>
-
-            {/* Print Option Selector */}
-            <div className="bg-white rounded-2xl border border-zinc-100 p-4">
-              <h3 className="font-semibold text-sm text-zinc-900 mb-3">Printing Option</h3>
-              <div className="space-y-2">
-                {PRINT_OPTIONS.filter(o => o.id !== 'none').map(opt => (
-                  <label key={opt.id} className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer transition-colors ${
-                    printOptionId === opt.id ? 'border-black bg-zinc-50' : 'border-zinc-100 hover:border-zinc-300'
-                  }`}>
-                    <div className="flex items-center gap-2">
-                      <input type="radio" name="printOption" value={opt.id}
-                        checked={printOptionId === opt.id}
-                        onChange={() => setPrintOptionId(opt.id as PrintOptionId)}
-                        className="text-black" />
-                      <span className="text-xs font-medium text-zinc-800">{opt.label}</span>
-                    </div>
-                    <span className="text-xs font-bold text-zinc-700">{printCharge(storeSettings, opt.id) === null ? '…' : `+₹${printCharge(storeSettings, opt.id)}`}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <PricePanel
-              basePrice={unitPrice}
-              printOptionId={printOptionId}
-              printCost={printCharge(storeSettings, printOptionId) ?? 0}
-              totalQty={totalQty}
-              courierCharge={courierCharge ?? 0}
-              couponDiscount={0}
-            />
-
-            <div className="bg-white rounded-2xl border border-zinc-100 p-4 text-xs space-y-1.5 text-zinc-500">
-              <div className="flex justify-between"><span>Front designs</span><span className="font-medium text-zinc-900">{frontDesigns.length}</span></div>
-              <div className="flex justify-between"><span>Back designs</span><span className="font-medium text-zinc-900">{backDesigns.length}</span></div>
-              <div className="flex justify-between"><span>Colour</span><span className="font-medium text-zinc-900">{colour.name}</span></div>
-              {variant && (
-                <div className="flex justify-between"><span>Variant</span><span className="font-medium text-zinc-900">{variant.name}</span></div>
-              )}
-              {variant?.gsm && (
-                <div className="flex justify-between"><span>GSM</span><span className="font-medium text-zinc-900">{variant.gsm}</span></div>
-              )}
-            </div>
-
-            <button
-              onClick={handleAddToCart}
-              disabled={addingToCart || !hasDesigns || totalQty === 0 || !buyable}
-              className="w-full bg-black text-white py-4 rounded-2xl font-bold text-sm hover:bg-zinc-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {addingToCart
-                ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Adding...</>
-                : <><ShoppingCart size={16} /> Add to Cart</>
-              }
-            </button>
-            {cartError && <p className="text-xs text-red-600 mt-2" role="alert">{cartError}</p>}
-            {!buyable && (
-              <p className="text-xs text-amber-600 text-center">Not available for purchase yet</p>
-            )}
-            {buyable && !hasDesigns && (
-              <p className="text-xs text-zinc-400 text-center">Add a design to continue</p>
-            )}
-            {buyable && hasDesigns && totalQty === 0 && (
-              <p className="text-xs text-zinc-400 text-center">Select at least one size</p>
-            )}
+            {cartError && <p className="text-sm text-red-600" role="alert">{cartError}</p>}
           </div>
         </div>
+      </div>
+
+      {/* Mobile: price + Add to Cart always in reach */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-zinc-200 px-4 py-3 flex items-center gap-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+        <div className="min-w-0">
+          <p className="text-lg font-black leading-tight">₹{orderTotal}</p>
+          <p className="text-xs text-zinc-500 truncate">{blockedReason || `${totalQty} piece${totalQty > 1 ? 's' : ''} incl. courier`}</p>
+        </div>
+        {addToCartButton('ml-auto px-6 py-3.5')}
       </div>
     </div>
   )

@@ -19,7 +19,8 @@ export default function WhatsAppButton() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with us on WhatsApp"
-      className="fixed bottom-5 right-5 z-50 group"
+      // The studio has a fixed Add to Cart bar on phones: sit above it there.
+      className={`fixed right-5 z-50 group ${pathname === '/design-studio' ? 'bottom-24 lg:bottom-5' : 'bottom-5'}`}
     >
       {/* Pulse ring rendered behind the button */}
       <span className="absolute inset-0 rounded-full bg-green-500 opacity-60 animate-ping pointer-events-none" />
