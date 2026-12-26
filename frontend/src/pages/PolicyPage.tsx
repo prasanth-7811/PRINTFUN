@@ -43,11 +43,17 @@ const POLICIES: Record<string, Policy> = {
       { heading: 'How we protect it', body: (
         <>Passwords and verification codes are stored only as one-way hashes, all traffic uses HTTPS, and access to order data is limited to your account and the store administrator.</>) },
       { heading: 'How long we keep it', body: (
-        <>We keep account and order records for as long as your account is active and as long as needed for tax and legal purposes. Uploaded artwork is kept with the order so we can reprint or resolve issues.</>) },
+        <ul className="list-disc pl-5 space-y-1">
+          <li>Your account details: until you delete your account.</li>
+          <li>Orders, invoices and the artwork printed on them: 8 years, as tax law requires. They stay after you delete your account, without your profile.</li>
+          <li>Items left in your cart: 90 days after you last change them.</li>
+          <li>Notifications: 1 year. Contact form messages: 2 years.</li>
+          <li>Sign-in codes and password reset links: removed 30 days after they expire.</li>
+        </ul>) },
       { heading: 'Children', body: (
         <>We sell kids' sizes, but accounts and orders are for adults (18 or over). A parent or guardian should place orders for children. We do not knowingly collect personal data from children.</>) },
       { heading: 'Your choices and rights', body: (
-        <>You can view and update your details from your account. To request a copy of your data, a correction, or deletion of your account, email us. We will respond within a reasonable time, subject to records we must keep by law (for example, invoices). We process personal data in line with India's Digital Personal Data Protection Act, 2023.</>) },
+        <>You can view and update your details from your account. Under <b>My Account → Privacy &amp; Data</b> you can download a copy of your data and delete your account yourself, once your orders are delivered or cancelled. You can also email us for a copy, a correction or deletion; we will respond within a reasonable time, subject to records we must keep by law (for example, invoices). We process personal data in line with India's Digital Personal Data Protection Act, 2023.</>) },
       { heading: 'Contact', body: contact },
     ],
   },

@@ -44,6 +44,9 @@
       ]
     }
   ],
+  "crons": [
+    { "path": "/api/cron/cleanup", "schedule": "30 20 * * *" }
+  ],
   "regions": [
     "hnd1"
   ]

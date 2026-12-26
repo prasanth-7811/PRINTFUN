@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
-import { User, Package, Heart, Bookmark, MapPin, Bell, Lock, LogOut, BadgeCheck } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { User, Package, Heart, Bookmark, MapPin, Bell, Lock, LogOut, BadgeCheck, ShieldCheck, Download, Trash2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/auth'
 import { PasswordField } from '../components/auth/AuthFields'
@@ -13,6 +13,7 @@ const TABS = [
   { id: 'addresses', label: 'Addresses', icon: MapPin },
   { id: 'notifications', label: 'Notifications', icon: Bell },
   { id: 'password', label: 'Change Password', icon: Lock },
+  { id: 'privacy', label: 'Privacy & Data', icon: ShieldCheck },
 ]
 
 export default function AccountPage() {
@@ -24,6 +25,51 @@ export default function AccountPage() {
   const [pwError, setPwError] = useState('')
   const [pwOk, setPwOk] = useState(false)
   const [pwLoading, setPwLoading] = useState(false)
+  const navigate = useNavigate()
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const [confirmWord, setConfirmWord] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [deleted, setDeleted] = useState(false)
+
+  const handleExport = async () => {
+    setExportError('')
+    setExporting(true)
+    try {
+      const blob = await authService.exportMyData()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = 'printheaven-my-data.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      setExportError('Could not prepare your data. Please try again in a minute.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const finishDeletion = () => {
+    logout()
+    navigate('/', { replace: true })
+  }
+
+  const handleDelete = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setDeleteError('')
+    setDeleting(true)
+    try {
+      await authService.deleteMyAccount(confirmWord)
+      setDeleted(true)
+      setTimeout(finishDeletion, 4000)
+    } catch (err: any) {
+      setDeleteError(err?.response?.data?.message || 'Could not delete your account. Please try again.')
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const handleSave = async () => {
     setSaved(false)
@@ -228,6 +274,47 @@ export default function AccountPage() {
                     {pwLoading ? 'Updating...' : 'Update Password'}
                   </button>
                 </form>
+              </div>
+            )}
+
+            {activeTab === 'privacy' && (
+              <div className="space-y-6">
+                <div className="bg-white rounded-2xl border border-zinc-100 p-6">
+                  <h2 className="font-bold text-lg text-zinc-900 mb-2">Download your data</h2>
+                  <p className="text-sm text-zinc-500 mb-4 max-w-xl">
+                    Get a file with your profile, addresses, orders, reviews and notifications.
+                  </p>
+                  <button onClick={handleExport} disabled={exporting}
+                    className="inline-flex items-center gap-2 bg-black text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-zinc-800 transition-colors disabled:opacity-40">
+                    <Download size={15} /> {exporting ? 'Preparing...' : 'Download my data'}
+                  </button>
+                  {exportError && <p className="text-sm text-red-600 mt-3">{exportError}</p>}
+                </div>
+
+                <div className="bg-white rounded-2xl border border-red-100 p-6" data-testid="delete-account">
+                  <h2 className="font-bold text-lg text-zinc-900 mb-2">Delete your account</h2>
+                  {deleted ? (
+                    <div className="p-3 bg-green-50 border border-green-200 rounded-xl text-sm text-green-700 max-w-xl">
+                      Your account has been deleted. Signing you out...
+                      <button onClick={finishDeletion} className="ml-2 underline font-semibold">Go to home</button>
+                    </div>
+                  ) : (
+                    <form onSubmit={handleDelete} className="max-w-xl">
+                      <p className="text-sm text-zinc-500 mb-2">This permanently removes your name, email, phone, addresses, cart, wishlist, reviews and notifications, and signs you out everywhere.</p>
+                      <p className="text-sm text-zinc-500 mb-4">We keep your past orders and invoices for 8 years because tax law requires it. You can delete your account once all your orders are delivered or cancelled.</p>
+                      <label htmlFor="confirm-delete" className="text-sm font-medium text-zinc-700 mb-1.5 block">Type DELETE to confirm</label>
+                      <input id="confirm-delete" value={confirmWord} onChange={e => setConfirmWord(e.target.value)} autoComplete="off"
+                        className="w-full max-w-xs px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500" />
+                      {deleteError && <p className="text-sm text-red-600 mt-3">{deleteError}</p>}
+                      <div>
+                        <button type="submit" disabled={deleting || confirmWord.trim().toUpperCase() !== 'DELETE'}
+                          className="mt-4 inline-flex items-center gap-2 bg-red-600 text-white px-5 py-2.5 rounded-xl text-sm font-semibold hover:bg-red-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+                          <Trash2 size={15} /> {deleting ? 'Deleting...' : 'Delete my account'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
               </div>
             )}
           </div>

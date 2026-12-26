@@ -139,6 +139,16 @@ export const authService = {
     return res.data as { message: string; token: string }
   },
 
+  /** Download everything we hold about the signed-in customer as a JSON file. */
+  async exportMyData() {
+    const res = await api.get('/account/export', { responseType: 'blob' })
+    return res.data as Blob
+  },
+
+  async deleteMyAccount(confirm: string) {
+    return (await api.post('/account/delete', { confirm })).data as { message: string }
+  },
+
   async forgotPassword(email: string) {
     const res = await api.post('/auth/forgot-password', { email })
     return res.data as { message: string; reset_link?: string | null; method?: 'code' }

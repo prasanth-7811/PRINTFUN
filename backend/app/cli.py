@@ -94,6 +94,13 @@ def register_cli(app):
         db.session.commit()
         click.echo(f'Administrator ready: {email}')
 
+    @app.cli.command('purge-old-data')
+    def purge_old_data_cmd():
+        """Delete personal data past its retention period (services/retention.py)."""
+        from .services.retention import purge_old_data
+        for kind, n in purge_old_data().items():
+            click.echo(f'{kind}: {n} removed')
+
     @app.cli.command('set-admin-password')
     def set_admin_password():
         """Rotate the administrator's password and sign out all its sessions."""

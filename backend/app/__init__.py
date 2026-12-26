@@ -93,6 +93,7 @@ def create_app(config_name=None):
     from .routes.notifications import notifications_bp
     from .routes.addresses import addresses_bp
     from .routes.users import users_bp
+    from .routes.account import account_bp, cron_bp
 
     app.register_blueprint(auth_bp, url_prefix='/api/auth')
     app.register_blueprint(products_bp, url_prefix='/api/products')
@@ -111,6 +112,8 @@ def create_app(config_name=None):
     app.register_blueprint(notifications_bp, url_prefix='/api/notifications')
     app.register_blueprint(addresses_bp, url_prefix='/api/addresses')
     app.register_blueprint(users_bp, url_prefix='/api/users')
+    app.register_blueprint(account_bp, url_prefix='/api/account')
+    app.register_blueprint(cron_bp, url_prefix='/api/cron')
 
     from .cli import register_cli
     register_cli(app)

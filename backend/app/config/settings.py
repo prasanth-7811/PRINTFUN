@@ -116,6 +116,8 @@ class Config:
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     JWT_ACCESS_TOKEN_EXPIRES = int(os.environ.get('JWT_ACCESS_TOKEN_EXPIRES', '86400'))  # 24 hours
     MAX_CONTENT_LENGTH = 20 * 1024 * 1024  # 20MB
+    # Vercel Cron sends this as a Bearer token to /api/cron/cleanup.
+    CRON_SECRET = os.environ.get('CRON_SECRET', '')
     # Vercel's Python runtime mounts the function read-only, so a local upload
     # folder cannot persist anything. Fall back to the OS temp dir there; with
     # AWS_S3 unset uploads are only useful in dev anyway.
