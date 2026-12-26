@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Smartphone } from 'lucide-react'
 import { authService, type AuthOptions } from '../../services/auth'
 import { useAuth } from '../../contexts/AuthContext'
@@ -272,6 +273,12 @@ export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'regist
           </div>
         )}
       </div>
+
+      <p className="text-xs text-zinc-500 mt-3 text-center">
+        By continuing with Google or your mobile number you agree to our{' '}
+        <Link to="/terms" className="underline hover:text-black">Terms</Link> and{' '}
+        <Link to="/privacy" className="underline hover:text-black">Privacy Policy</Link>.
+      </p>
 
       <div className="flex items-center gap-3 mt-6">
         <div className="h-px flex-1 bg-zinc-200" />

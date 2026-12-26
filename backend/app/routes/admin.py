@@ -315,14 +315,32 @@ def _cache_public_settings(resp):
     # anonymous reads only (the admin panel sends a token and always gets fresh data).
     if rq.endpoint == 'admin.get_settings' and rq.method == 'GET' and 'Authorization' not in rq.headers             and resp.status_code == 200:
         resp.headers['Cache-Control'] = 'public, max-age=0, s-maxage=15, stale-while-revalidate=45'
+        resp.headers['Vary'] = 'Authorization'
     else:
         resp.headers.setdefault('Cache-Control', 'no-store')
     return resp
 
 
+def _is_admin_request():
+    from flask_jwt_extended import verify_jwt_in_request
+    from ..utils.auth import get_current_user, ADMIN_ROLE
+    try:
+        verify_jwt_in_request(optional=True)
+        user = get_current_user()
+    except Exception:
+        return False
+    return bool(user and user.role == ADMIN_ROLE and user.is_active)
+
+
+def _public_setting(key):
+    # Shop prices and public contact details only; anything else needs the admin.
+    return key in MONEY_SETTINGS or key in TEXT_SETTINGS or key == 'gst_percent' or key.startswith('price_')
+
+
 @admin_bp.route('/settings', methods=['GET'])
 def get_settings():
-    settings = Setting.query.all()
+    admin = _is_admin_request()
+    settings = [s for s in Setting.query.all() if admin or _public_setting(s.key)]
     result = {}
     for s in settings:
         if s.type == 'json':

@@ -1,6 +1,6 @@
 import re
 from flask import Blueprint, request, jsonify
-from ..extensions import db
+from ..extensions import db, limiter
 from ..models import Enquiry
 from ..utils.auth import admin_required
 
@@ -47,6 +47,7 @@ def _validate(data, partial=False):
 # ── Public ────────────────────────────────────────────────────────────────────
 
 @enquiries_bp.route('', methods=['POST'])
+@limiter.limit('5 per minute; 30 per day')
 def create_enquiry():
     data = request.get_json(silent=True) or {}
     errors = _validate(data)

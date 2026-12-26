@@ -21,27 +21,31 @@ const POLICIES: Record<string, Policy> = {
     sections: [
       { heading: 'Information we collect', body: (
         <ul className="list-disc pl-5 space-y-1">
-          <li><b>Account details:</b> your name, email address and (optionally) mobile number.</li>
+          <li><b>Account details:</b> your name, email address and/or mobile number. If you continue with Google, we receive your name, email address and profile photo from Google.</li>
           <li><b>Order details:</b> delivery address, phone number, optional company name and GST number, special instructions, the products, sizes and colours you order, and your order history.</li>
           <li><b>Your designs:</b> artwork and text you upload or create in the Design Studio, and preview images of your customised garments.</li>
-          <li><b>Payment information:</b> card, UPI and bank details are entered directly with our payment gateway (Razorpay). We do not see or store them; we only keep the payment reference and status.</li>
+          <li><b>Payment information:</b> card and bank details are entered directly with our payment gateway (Razorpay); we do not see or store them. If you pay by UPI, we keep the UPI transaction reference (UTR) you give us so we can match your payment. We keep only payment references and status.</li>
           <li><b>Messages:</b> anything you send us through the contact form, email or WhatsApp.</li>
         </ul>) },
       { heading: 'How we use it', body: (
         <ul className="list-disc pl-5 space-y-1">
-          <li>To create and secure your account, including emailing you one-time verification codes.</li>
+          <li>To create and secure your account, including sending one-time verification codes by email or SMS.</li>
           <li>To print, pack, ship and track your order, and to contact you about it (including design review questions).</li>
-          <li>To send order confirmations, payment receipts and status updates.</li>
+          <li>To send order confirmations, payment receipts and status updates by email and, where available, WhatsApp.</li>
           <li>To comply with tax, accounting and legal obligations.</li>
         </ul>) },
       { heading: 'Who we share it with', body: (
-        <>We never sell your information. We share only what is needed with service providers who run parts of this website for us: website hosting (Vercel), database hosting (Supabase), email delivery (Resend), payment processing (Razorpay), and courier partners who deliver your order (your name, phone and address only). We may disclose information if required by law.</>) },
+        <>We never sell your information. We share only what is needed with service providers who run parts of this website for us: website hosting (Vercel), database hosting (Supabase), email delivery (Resend), payment processing (Razorpay), Google (only if you choose to sign in with Google), our SMS provider (your mobile number, to send sign-in codes), our WhatsApp messaging provider (your name, mobile number and order details, to send order updates), and courier partners who deliver your order (your name, phone and address only). We may disclose information if required by law.</>) },
+      { heading: 'Where your data is stored', body: (
+        <>Our website and database run on servers in Japan (Tokyo region) operated by Vercel and Supabase, so your information is stored and processed outside India. These providers process it only on our behalf, under their data protection terms.</>) },
       { heading: 'Cookies and storage', body: (
-        <>We do not use advertising or analytics trackers. Your browser stores a login session and your cart coupon on your device so the site works; you can clear them by signing out or clearing your browser data.</>) },
+        <>We do not use advertising or analytics trackers or cookies. Your browser stores your login session, basic account details and your cart coupon on your device so the site works; you can clear them by signing out or clearing your browser data. Website fonts are loaded from Google Fonts and some design images from Unsplash, which receive your device's IP address when the page loads.</>) },
       { heading: 'How we protect it', body: (
         <>Passwords and verification codes are stored only as one-way hashes, all traffic uses HTTPS, and access to order data is limited to your account and the store administrator.</>) },
       { heading: 'How long we keep it', body: (
         <>We keep account and order records for as long as your account is active and as long as needed for tax and legal purposes. Uploaded artwork is kept with the order so we can reprint or resolve issues.</>) },
+      { heading: 'Children', body: (
+        <>We sell kids' sizes, but accounts and orders are for adults (18 or over). A parent or guardian should place orders for children. We do not knowingly collect personal data from children.</>) },
       { heading: 'Your choices and rights', body: (
         <>You can view and update your details from your account. To request a copy of your data, a correction, or deletion of your account, email us. We will respond within a reasonable time, subject to records we must keep by law (for example, invoices). We process personal data in line with India's Digital Personal Data Protection Act, 2023.</>) },
       { heading: 'Contact', body: contact },
