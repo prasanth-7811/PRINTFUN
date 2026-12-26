@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef, lazy, Suspense } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
 import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCw, Minus, Plus, Lock, Unlock, ImagePlus, Sparkles } from 'lucide-react'
 import { nanoid } from 'nanoid'
@@ -7,12 +7,9 @@ import TshirtCanvas from '../components/studio/TshirtCanvas'
 import UploadPanel from '../components/studio/UploadPanel'
 import PricePanel from '../components/studio/PricePanel'
 import QualityIndicator from '../components/studio/QualityIndicator'
-import type { Studio3DHandle } from '../components/studio3d/Studio3D'
-import { render2DPreview } from '../components/studio3d/printTexture'
+import { render2DPreview } from '../components/studio/printTexture'
 import { persistImage, shrinkDataUrl } from '../utils/persistImage'
 
-// Three.js is large: load the 3D viewer only when the customer opens it.
-const Viewer3DPanel = lazy(() => import('../components/studio3d/Viewer3DPanel'))
 import type { CanvasDesign, Audience } from '../types'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
@@ -61,9 +58,6 @@ export default function DesignStudioPage() {
 
   const [colour, setColour] = useState(FALLBACK_COLOURS[0])
   const [view, setView] = useState<View>('front')
-  const [mode, setMode] = useState<'2d' | '3d'>(() =>
-    new URLSearchParams(window.location.search).get('view3d') === '1' ? '3d' : '2d')
-  const viewer3dRef = useRef<Studio3DHandle>(null)
   const [cartError, setCartError] = useState('')
   const [frontDesigns, setFrontDesigns] = useState<CanvasDesign[]>([])
   const [backDesigns, setBackDesigns] = useState<CanvasDesign[]>([])
@@ -405,14 +399,10 @@ export default function DesignStudioPage() {
     setAddingToCart(true)
     setCartError('')
     try {
-      // Mock-ups of each side: 3D snapshot when the 3D view is open, else a 2D render.
+      // Mock-up image of each side for the cart and the order.
       const preview = async (side: 'front' | 'back', list: CanvasDesign[]) => {
         if (!list.length) return undefined
-        let url: string | undefined
-        if (mode === '3d' && viewer3dRef.current) {
-          try { url = await viewer3dRef.current.snapshot(side) } catch { url = undefined }
-        }
-        url = url || await render2DPreview(list, colour.hex, layout, side)
+        const url = await render2DPreview(list, colour.hex, layout, side)
         return persistImage(await shrinkDataUrl(url), `${side}-preview`)
       }
       // Store uploaded artwork in cloud storage (when configured) instead of inline.
@@ -519,10 +509,6 @@ export default function DesignStudioPage() {
                     </button>
                   ))}
                 </div>
-                <button onClick={() => setMode(mode === '3d' ? '2d' : '3d')}
-                  className="px-3 py-2 rounded-xl text-sm font-semibold border border-zinc-200 hover:bg-zinc-50">
-                  {mode === '3d' ? 'Edit' : '3D view'}
-                </button>
                 <div className="ml-auto flex items-center">
                   <button onClick={undo} disabled={historyIdx <= 0} className="p-2.5 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Undo" aria-label="Undo"><Undo2 size={18} /></button>
                   <button onClick={redo} disabled={historyIdx >= history.length - 1} className="p-2.5 rounded-lg hover:bg-zinc-100 disabled:opacity-30" title="Redo" aria-label="Redo"><Redo2 size={18} /></button>
@@ -530,29 +516,20 @@ export default function DesignStudioPage() {
               </div>
 
               <div className="mx-auto max-w-md">
-                {mode === '3d' ? (
-                  <Suspense fallback={<div className="aspect-[4/5] w-full rounded-2xl bg-zinc-100 animate-pulse flex items-center justify-center text-xs text-zinc-500">Loading 3D view…</div>}>
-                    <Viewer3DPanel ref={viewer3dRef} productType={product?.type} colourHex={colour.hex}
-                      spec={spec} layout={layout} frontArea={frontArea} backArea={backArea} frontZone={frontZone}
-                      frontDesigns={frontDesigns} backDesigns={backDesigns} onUnavailable={() => setMode('2d')} />
-                    <p className="text-xs text-zinc-500 mt-2 text-center">Drag to turn the garment. Tap "Edit" to change your design.</p>
-                  </Suspense>
-                ) : (
-                  <TshirtCanvas layout={layout} area={activeArea} areaCm={activeAreaCm} zoneLabel={zoneLabel}
-                    designs={designs} selectedId={selectedId} tshirtColour={colour.hex} view={view}
-                    onSelect={setSelectedId} onCommit={commitDesign} onDelete={() => deleteSelected()} />
-                )}
+                <TshirtCanvas layout={layout} area={activeArea} areaCm={activeAreaCm} zoneLabel={zoneLabel}
+                  designs={designs} selectedId={selectedId} tshirtColour={colour.hex} view={view}
+                  onSelect={setSelectedId} onCommit={commitDesign} onDelete={() => deleteSelected()} />
               </div>
-              {mode === '2d' && !designs.length && (
+              {!designs.length && (
                 <p className="text-center text-sm text-zinc-500 mt-2">Add a photo or text in step 3. It goes inside the dotted print area.</p>
               )}
-              {mode === '2d' && designs.length > 0 && !selected && (
+              {designs.length > 0 && !selected && (
                 <p className="text-center text-sm text-zinc-500 mt-2">Tap your design to move, resize or rotate it.</p>
               )}
             </div>
 
             {/* Selected design controls */}
-            {selected && mode === '2d' && (
+            {selected && (
               <div className="bg-white rounded-2xl border border-zinc-100 p-4 space-y-3" data-testid="selected-controls">
                 <div className="flex items-center gap-2">
                   <h3 className="text-sm font-semibold text-zinc-900">{selected.type === 'text' ? 'Edit text' : 'Adjust photo'}</h3>

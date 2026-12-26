@@ -1,6 +1,6 @@
 /**
  * Real-world garment and print-area measurements — the single source of truth
- * for the 2D editor, the 3D preview, preview images and the admin print files.
+ * for the 2D editor, preview images and the admin print files.
  *
  * All values are centimetres for a size M adult garment (kids: age 8–9).
  * Print areas are positioned from the neckline seam at the centre (front: centre

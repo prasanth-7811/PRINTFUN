@@ -1,5 +1,5 @@
 import type { CanvasDesign, PrintDimensions } from '../types'
-import { loadImage } from '../components/studio3d/printTexture'
+import { loadImage } from '../components/studio/printTexture'
 
 /** Print-ready export: one transparent PNG per side, at real size, every layer in its exact place. */
 

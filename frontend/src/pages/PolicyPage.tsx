@@ -59,7 +59,7 @@ const POLICIES: Record<string, Policy> = {
           <li>You keep ownership of your designs. You allow us to use them only to produce and deliver your order.</li>
           <li>Our team reviews every design before printing. If artwork is low resolution or unsuitable for print, we will contact you or mark the design as needing changes.</li>
         </ul>) },
-      { heading: 'Products and colours', body: <>Printed colours can differ slightly from what you see on screen, and the 3D and 2D previews are a guide to placement and size, not an exact photograph. Garment measurements may vary slightly by batch.</> },
+      { heading: 'Products and colours', body: <>Printed colours can differ slightly from what you see on screen, and the design preview is a guide to placement and size, not an exact photograph. Garment measurements may vary slightly by batch.</> },
       { heading: 'Prices and payment', body: <>All prices are in Indian Rupees. The full price, including printing charges, courier charges, any GST and discounts, is shown before you pay. We may correct obvious pricing errors before an order is confirmed. An order is confirmed once payment is received (or, where online payment is unavailable, once we have collected payment as agreed with you).</> },
       { heading: 'Cancellations, returns and delivery', body: <>Please see our <Link to="/cancellation-policy" className="underline">Cancellation &amp; Refund Policy</Link> and <Link to="/shipping" className="underline">Shipping Policy</Link>.</> },
       { heading: 'Liability', body: <>Our responsibility for any order is limited to reprinting the item or refunding the amount you paid for it.</> },

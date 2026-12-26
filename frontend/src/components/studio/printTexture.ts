@@ -1,6 +1,6 @@
 import type { CanvasDesign } from '../../types'
 import { CANVAS_SIZE, type Layout, type Rect, type StudioView } from '../../config/printArea'
-import { drawGarment } from '../studio/garment2d'
+import { drawGarment } from './garment2d'
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>()
 

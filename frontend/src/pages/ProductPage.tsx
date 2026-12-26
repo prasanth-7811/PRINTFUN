@@ -285,12 +285,6 @@ export default function ProductPage() {
               >
                 Customize This {product.type === 'Hoodies' ? 'Hoodie' : 'T-Shirt'}
               </Link>
-              <Link
-                to={`${customizeLink}&view3d=1`}
-                className="flex-1 border-2 border-zinc-900 text-zinc-900 py-3.5 rounded-xl font-semibold text-sm text-center hover:bg-zinc-100 transition-colors"
-              >
-                Customize in 3D
-              </Link>
               <button
                 onClick={handleAddToCart}
                 disabled={unconfigured || comingSoon || totalQty === 0 || adding}
