@@ -231,28 +231,47 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
 
-  // Hoodie front: the hood stands behind the neck; its lining shows through the neckline.
+  // Hoodie front: full hood behind the neck, lining visible inside its opening.
   if (spec.kind === 'hoodie' && view === 'front') {
-    const hw = halfNeck * 1.45, hh = 13 * s
+    const k0 = ctx.getTransform().a || 1
+    const hw = halfNeck * 1.5, top = hps - 14 * s
+    const hood = new Path2D()
+    hood.moveTo(cx - hw * 0.98, hps + 6 * s)
+    hood.bezierCurveTo(cx - hw * 1.12, hps - 5 * s, cx - hw * 0.72, top, cx, top)
+    hood.bezierCurveTo(cx + hw * 0.72, top, cx + hw * 1.12, hps - 5 * s, cx + hw * 0.98, hps + 6 * s)
+    hood.closePath()
     ctx.save()
-    ctx.shadowColor = black(0.25); ctx.shadowBlur = 10 * s * (ctx.getTransform().a || 1)
-    ctx.fillStyle = shade(colour, D ? 0.02 : -0.04)
-    ctx.beginPath()
-    ctx.ellipse(cx, hps - 2 * s, hw, hh, 0, Math.PI, 0)
-    ctx.lineTo(cx + hw, hps + 3 * s); ctx.lineTo(cx - hw, hps + 3 * s)
-    ctx.closePath(); ctx.fill()
+    ctx.shadowColor = black(D ? 0.4 : 0.22); ctx.shadowBlur = 10 * s * k0; ctx.shadowOffsetY = 2 * s * k0
+    ctx.fillStyle = shade(colour, D ? 0.02 : -0.03); ctx.fill(hood)
     ctx.restore()
+    ctx.save(); ctx.clip(hood)
     const hg = ctx.createLinearGradient(cx - hw, 0, cx + hw, 0)
-    hg.addColorStop(0, black(D ? 0.4 : 0.14)); hg.addColorStop(0.35, black(0)); hg.addColorStop(0.75, black(0)); hg.addColorStop(1, black(D ? 0.45 : 0.16))
-    ctx.fillStyle = hg; ctx.fill()
-    ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke()
-    // seam down the middle of the hood
-    dashed(ctx, s, stitch, c => { c.moveTo(cx, hps - 2 * s - hh + 1 * s); c.lineTo(cx, hps - 4 * s) })
-    // lining seen through the neck
-    ctx.fillStyle = inside
-    ctx.beginPath(); ctx.ellipse(cx, hps + 2 * s, halfNeck * 1.02, 8 * s, 0, Math.PI, 0); ctx.lineTo(cx + halfNeck, neckY + 2 * s); ctx.lineTo(cx - halfNeck, neckY + 2 * s); ctx.closePath(); ctx.fill()
+    hg.addColorStop(0, black(D ? 0.45 : 0.16)); hg.addColorStop(0.3, black(0)); hg.addColorStop(0.55, white(D ? 0.05 : 0.2)); hg.addColorStop(1, black(D ? 0.5 : 0.18))
+    ctx.fillStyle = hg; ctx.fill(hood)
+    soft(ctx, c => { c.moveTo(cx - hw * 0.75, hps - 9 * s); c.quadraticCurveTo(cx - hw * 0.95, hps - 3 * s, cx - hw * 0.85, hps + 3 * s) }, 1.2 * s, black(D ? 0.5 : 0.18), 3 * s)
+    soft(ctx, c => { c.moveTo(cx + hw * 0.75, hps - 9 * s); c.quadraticCurveTo(cx + hw * 0.95, hps - 3 * s, cx + hw * 0.85, hps + 3 * s) }, 1.2 * s, black(D ? 0.5 : 0.18), 3 * s)
+    ctx.restore()
+    ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke(hood)
+    // lining inside the hood opening
+    const ow = halfNeck * 1.02, otop = hps - 11 * s
+    const opening = new Path2D()
+    opening.moveTo(cx - ow, neckY + 1 * s)
+    opening.bezierCurveTo(cx - ow * 1.12, hps - 6 * s, cx - ow * 0.62, otop, cx, otop)
+    opening.bezierCurveTo(cx + ow * 0.62, otop, cx + ow * 1.12, hps - 6 * s, cx + ow, neckY + 1 * s)
+    opening.closePath()
+    const lg = ctx.createLinearGradient(0, otop, 0, neckY)
+    lg.addColorStop(0, shade(colour, D ? 0.07 : -0.16)); lg.addColorStop(0.6, shade(colour, D ? 0.02 : -0.24)); lg.addColorStop(1, shade(colour, D ? -0.05 : -0.32))
+    ctx.fillStyle = lg; ctx.fill(opening)
+    ctx.save(); ctx.clip(opening)
+    soft(ctx, c => { c.moveTo(cx - ow * 0.9, otop + 3 * s); c.quadraticCurveTo(cx, otop + 1 * s, cx + ow * 0.9, otop + 3 * s) }, 2 * s, black(D ? 0.7 : 0.35), 4 * s)
+    ctx.restore()
+    // doubled rim around the opening
+    ctx.save(); ctx.strokeStyle = shade(colour, D ? 0.04 : -0.02); ctx.lineWidth = 2.4 * s; ctx.stroke(opening); ctx.restore()
+    ctx.save(); ctx.strokeStyle = white(D ? 0.08 : 0.35); ctx.lineWidth = 0.4 * s; ctx.stroke(opening); ctx.restore()
+    ctx.save(); ctx.clip(hood)
+    dashed(ctx, s, stitch, c => { c.moveTo(cx, top + 0.6 * s); c.lineTo(cx, otop - 1.4 * s) })
+    ctx.restore()
   }
-
   // Crew neck: the inside of the back neck and its rib show above the front neckline.
   if (crew) {
     const backDrop = view === 'front' ? 2 * s : (neckY - hps) * 0.35
@@ -372,28 +391,35 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
     dashed(ctx, s, stitch, c => { c.moveTo(L2.x + 0.2 * s, L2.y + 0.6 * s); c.quadraticCurveTo(cl2.x, cl2.y + 0.6 * s, M2.x, M2.y + 0.6 * s); c.quadraticCurveTo(cr2.x, cr2.y + 0.6 * s, R2.x - 0.2 * s, R2.y + 0.6 * s) })
   }
 
-  // Hoodie back: hood lies flat over the upper back (back print area starts below it).
+  // Hoodie back: hood lies over the upper back (back print area starts below it).
   if (spec.kind === 'hoodie' && view === 'back') {
-    const hw = halfNeck * 1.55, depth = (spec.kids ? 8 : 10.5) * s
+    const k0 = ctx.getTransform().a || 1
+    const hw = halfNeck * 1.6, depth = (spec.kids ? 8 : 10.5) * s
     const hood = new Path2D()
     hood.moveTo(cx - hw, hps + 0.5 * s)
-    hood.bezierCurveTo(cx - hw * 1.05, hps + depth * 0.7, cx - hw * 0.45, hps + depth, cx, hps + depth)
-    hood.bezierCurveTo(cx + hw * 0.45, hps + depth, cx + hw * 1.05, hps + depth * 0.7, cx + hw, hps + 0.5 * s)
-    hood.quadraticCurveTo(cx, hps - 1.5 * s, cx - hw, hps + 0.5 * s)
+    hood.bezierCurveTo(cx - hw * 1.1, hps + depth * 0.55, cx - hw * 0.4, hps + depth * 1.02, cx, hps + depth + 0.4 * s)
+    hood.bezierCurveTo(cx + hw * 0.4, hps + depth * 1.02, cx + hw * 1.1, hps + depth * 0.55, cx + hw, hps + 0.5 * s)
+    hood.quadraticCurveTo(cx, hps - 2 * s, cx - hw, hps + 0.5 * s)
     hood.closePath()
     ctx.save()
-    ctx.shadowColor = black(D ? 0.6 : 0.25); ctx.shadowBlur = 5 * s * (ctx.getTransform().a || 1); ctx.shadowOffsetY = 1.5 * s * (ctx.getTransform().a || 1)
+    ctx.shadowColor = black(D ? 0.65 : 0.3); ctx.shadowBlur = 6 * s * k0; ctx.shadowOffsetY = 2 * s * k0
     ctx.fillStyle = shade(colour, D ? 0.03 : -0.02); ctx.fill(hood)
     ctx.restore()
     ctx.save(); ctx.clip(hood)
-    const hg = ctx.createRadialGradient(cx, hps + depth * 0.3, 0, cx, hps + depth * 0.4, hw * 1.2)
-    hg.addColorStop(0, white(D ? 0.06 : 0.25)); hg.addColorStop(1, black(D ? 0.35 : 0.12))
+    const hg = ctx.createRadialGradient(cx - 2 * s, hps + depth * 0.25, 0, cx, hps + depth * 0.4, hw * 1.15)
+    hg.addColorStop(0, white(D ? 0.08 : 0.3)); hg.addColorStop(1, black(D ? 0.4 : 0.14))
     ctx.fillStyle = hg; ctx.fill(hood)
+    for (const dir of [-1, 1]) {
+      soft(ctx, c => { c.moveTo(cx + dir * hw * 0.55, hps + 1 * s); c.quadraticCurveTo(cx + dir * hw * 0.62, hps + depth * 0.5, cx + dir * hw * 0.3, hps + depth * 0.85) }, 1.2 * s, black(D ? 0.55 : 0.2), 3 * s)
+      soft(ctx, c => { c.moveTo(cx + dir * hw * 0.45, hps + 1 * s); c.quadraticCurveTo(cx + dir * hw * 0.5, hps + depth * 0.5, cx + dir * hw * 0.22, hps + depth * 0.8) }, 0.8 * s, white(D ? 0.08 : 0.35), 3 * s)
+    }
     ctx.restore()
     ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke(hood)
-    dashed(ctx, s, stitch, c => { c.moveTo(cx, hps - 0.6 * s); c.lineTo(cx, hps + depth - 0.6 * s) })
+    dashed(ctx, s, stitch, c => { c.moveTo(cx, hps - 0.8 * s); c.lineTo(cx, hps + depth - 0.2 * s) })
+    // rim of the hood opening along the neck
+    ctx.save(); ctx.strokeStyle = shade(colour, D ? 0.05 : -0.04); ctx.lineWidth = 1.6 * s
+    ctx.beginPath(); ctx.moveTo(cx - hw * 0.98, hps + 0.6 * s); ctx.quadraticCurveTo(cx, hps - 1.6 * s, cx + hw * 0.98, hps + 0.6 * s); ctx.stroke(); ctx.restore()
   }
-
   // Polo collar + placket
   if (spec.kind === 'polo') {
     ctx.strokeStyle = edge; ctx.lineWidth = 1
@@ -453,50 +479,84 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
     }
   }
 
-  // Hoodie front: hood opening rim, drawstrings, kangaroo pocket (print area ends above it)
+  // Hoodie front: crossover V where the hood meets the neck, drawstrings, kangaroo pocket
+  // (front print area ends above the pocket).
   if (spec.kind === 'hoodie' && view === 'front') {
-    const cr = neckCtl(1), cl = neckCtl(-1)
-    ctx.save()
-    ctx.strokeStyle = shade(colour, D ? 0.03 : -0.03); ctx.lineWidth = 2.2 * s
-    ctx.beginPath(); ctx.moveTo(neckL.x, neckL.y); ctx.quadraticCurveTo(cl.x, cl.y, neckMid.x, neckMid.y); ctx.quadraticCurveTo(cr.x, cr.y, neckR.x, neckR.y); ctx.stroke()
-    ctx.restore()
-    dashed(ctx, s, stitch, c => { c.moveTo(neckL.x - 0.8 * s, neckL.y + 0.6 * s); c.quadraticCurveTo(cl.x - 0.8 * s, cl.y + 1.2 * s, neckMid.x, neckMid.y + 1.2 * s); c.quadraticCurveTo(cr.x + 0.8 * s, cr.y + 1.2 * s, neckR.x + 0.8 * s, neckR.y + 0.6 * s) })
-    // drawstrings
+    const k0 = ctx.getTransform().a || 1
+    const ow = halfNeck * 1.02, bw = 2.6 * s
+    const panel = (dir: 1 | -1) => {
+      // band from the side of the hood opening down across the centre
+      const P = new Path2D()
+      // tapered: grows out of the hood rim, full width where the two sides cross
+      const start = { x: cx + dir * ow * 1.04, y: hps - 4 * s }
+      P.moveTo(start.x, start.y)
+      P.quadraticCurveTo(cx + dir * (ow + bw * 0.55), neckY - 0.5 * s, cx - dir * 1.6 * s, neckY + 2.6 * s)
+      P.lineTo(cx - dir * 1.9 * s, neckY + 0.1 * s)
+      P.quadraticCurveTo(cx + dir * (ow - bw * 0.7), neckY - 3.2 * s, start.x - dir * 0.2 * s, start.y + 0.4 * s)
+      P.closePath()
+      return P
+    }
+    for (const dir of [-1, 1] as const) {
+      const P = panel(dir)
+      ctx.save()
+      ctx.shadowColor = black(D ? 0.6 : 0.28); ctx.shadowBlur = 3 * s * k0; ctx.shadowOffsetY = 0.8 * s * k0
+      ctx.fillStyle = shade(colour, D ? 0.04 : -0.01); ctx.fill(P)
+      ctx.restore()
+      const pg = ctx.createLinearGradient(cx + dir * (ow + bw), hps, cx, neckY + 2 * s)
+      pg.addColorStop(0, black(D ? 0.25 : 0.08)); pg.addColorStop(0.6, white(D ? 0.06 : 0.25)); pg.addColorStop(1, black(D ? 0.2 : 0.06))
+      ctx.fillStyle = pg; ctx.fill(P)
+      ctx.strokeStyle = edge; ctx.lineWidth = 0.8; ctx.stroke(P)
+      dashed(ctx, s, stitch, c => { c.moveTo(cx + dir * ow * 1.03, hps - 1 * s); c.quadraticCurveTo(cx + dir * (ow - 0.1 * s), neckY - 1.6 * s, cx - dir * 1.4 * s, neckY + 1.5 * s) })
+    }
+    // drawstrings from eyelets on the crossover
     const cord = tr || (D ? '#e4e4e7' : '#3f3f46')
     for (const dir of [-1, 1]) {
-      const top = { x: cx + dir * 3 * s, y: neckY - 0.6 * s }
-      const end = { x: cx + dir * 3.6 * s, y: neckY + 12 * s }
-      soft(ctx, c => { c.moveTo(top.x + 0.4 * s, top.y + 0.8 * s); c.quadraticCurveTo(top.x + dir * 1.4 * s + 0.4 * s, (top.y + end.y) / 2, end.x + 0.4 * s, end.y + 0.8 * s) }, 0.5 * s, black(D ? 0.7 : 0.3), 1.5 * s)
-      ctx.save(); ctx.strokeStyle = cord; ctx.lineWidth = Math.max(1.2, 0.45 * s)
-      ctx.beginPath(); ctx.moveTo(top.x, top.y); ctx.quadraticCurveTo(top.x + dir * 1.4 * s, (top.y + end.y) / 2, end.x, end.y); ctx.stroke()
-      ctx.strokeStyle = D ? '#a1a1aa' : '#18181b'; ctx.lineWidth = Math.max(1.6, 0.6 * s)
-      ctx.beginPath(); ctx.moveTo(end.x, end.y); ctx.lineTo(end.x + dir * 0.05 * s, end.y + 2 * s); ctx.stroke()
+      const eye = { x: cx + dir * 3.4 * s, y: neckY - 1.2 * s }
+      const end = { x: cx + dir * 4.2 * s, y: neckY + 13 * s }
+      soft(ctx, c => { c.moveTo(eye.x + 0.5 * s, eye.y + 1 * s); c.bezierCurveTo(eye.x + dir * 0.4 * s + 0.5 * s, eye.y + 5 * s, end.x - dir * 1.2 * s + 0.5 * s, end.y - 4 * s, end.x + 0.5 * s, end.y + 1 * s) }, 0.5 * s, black(D ? 0.7 : 0.3), 1.5 * s)
+      ctx.save(); ctx.strokeStyle = cord; ctx.lineWidth = Math.max(1.2, 0.5 * s)
+      ctx.beginPath(); ctx.moveTo(eye.x, eye.y); ctx.bezierCurveTo(eye.x + dir * 0.4 * s, eye.y + 5 * s, end.x - dir * 1.2 * s, end.y - 4 * s, end.x, end.y); ctx.stroke()
+      ctx.strokeStyle = D ? '#a1a1aa' : '#27272a'; ctx.lineWidth = Math.max(1.6, 0.7 * s)
+      ctx.beginPath(); ctx.moveTo(end.x, end.y); ctx.lineTo(end.x + dir * 0.1 * s, end.y + 2.2 * s); ctx.stroke()
       ctx.restore()
-      // metal eyelet
       ctx.save(); ctx.strokeStyle = '#d4d4d8'; ctx.lineWidth = Math.max(1, 0.3 * s); ctx.fillStyle = inside
-      ctx.beginPath(); ctx.arc(top.x, top.y, 0.55 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore()
+      ctx.beginPath(); ctx.arc(eye.x, eye.y, 0.6 * s, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); ctx.restore()
     }
-    // kangaroo pocket
+    // kangaroo pocket: rounded corners, curved hand openings
     const pTop = hps + (spec.kids ? 30 : 42) * s, pBot = hem - (spec.kids ? 5 : 8) * s
-    const wTop = (spec.kids ? 11 : 15) * s, wBot = (spec.kids ? 14 : 19) * s
+    const wTop = (spec.kids ? 11 : 15) * s, wBot = (spec.kids ? 14 : 19) * s, r = 1.5 * s, side = pBot - 6 * s
     const pocket = new Path2D()
-    pocket.moveTo(cx - wTop, pTop); pocket.lineTo(cx + wTop, pTop)
-    pocket.lineTo(cx + wBot, pBot - 6 * s); pocket.lineTo(cx + wBot, pBot)
-    pocket.lineTo(cx - wBot, pBot); pocket.lineTo(cx - wBot, pBot - 6 * s)
+    pocket.moveTo(cx - wTop + r, pTop); pocket.lineTo(cx + wTop - r, pTop)
+    pocket.quadraticCurveTo(cx + wTop, pTop, cx + wTop + 0.3 * s, pTop + r)
+    pocket.quadraticCurveTo(cx + wTop + 1.2 * s, side - 4 * s, cx + wBot, side)
+    pocket.lineTo(cx + wBot, pBot - r); pocket.quadraticCurveTo(cx + wBot, pBot, cx + wBot - r, pBot)
+    pocket.lineTo(cx - wBot + r, pBot); pocket.quadraticCurveTo(cx - wBot, pBot, cx - wBot, pBot - r)
+    pocket.lineTo(cx - wBot, side)
+    pocket.quadraticCurveTo(cx - wTop - 1.2 * s, side - 4 * s, cx - wTop - 0.3 * s, pTop + r)
+    pocket.quadraticCurveTo(cx - wTop, pTop, cx - wTop + r, pTop)
     pocket.closePath()
-    ctx.save(); ctx.shadowColor = black(D ? 0.55 : 0.2); ctx.shadowBlur = 3 * s * (ctx.getTransform().a || 1); ctx.shadowOffsetY = 0.8 * s * (ctx.getTransform().a || 1)
-    ctx.fillStyle = shade(colour, D ? 0.02 : -0.02); ctx.fill(pocket); ctx.restore()
+    ctx.save(); ctx.shadowColor = black(D ? 0.55 : 0.22); ctx.shadowBlur = 3 * s * k0; ctx.shadowOffsetY = 0.8 * s * k0
+    ctx.fillStyle = shade(colour, D ? 0.02 : -0.015); ctx.fill(pocket); ctx.restore()
     ctx.save(); ctx.clip(pocket)
     const pg = ctx.createLinearGradient(0, pTop, 0, pBot)
-    pg.addColorStop(0, white(D ? 0.05 : 0.2)); pg.addColorStop(1, black(D ? 0.3 : 0.1))
+    pg.addColorStop(0, white(D ? 0.06 : 0.22)); pg.addColorStop(1, black(D ? 0.3 : 0.1))
     ctx.fillStyle = pg; ctx.fill(pocket)
     for (const dir of [-1, 1]) {
-      soft(ctx, c => { c.moveTo(cx + dir * wTop, pTop); c.lineTo(cx + dir * wBot, pBot - 6 * s) }, 1.2 * s, black(D ? 0.75 : 0.35), 2 * s)
+      soft(ctx, c => { c.moveTo(cx + dir * (wTop + 0.3 * s), pTop + r); c.quadraticCurveTo(cx + dir * (wTop + 1.2 * s), side - 4 * s, cx + dir * wBot, side) }, 1.6 * s, black(D ? 0.8 : 0.38), 2.5 * s)
     }
+    soft(ctx, c => { c.moveTo(cx - wTop * 0.6, pTop + 6 * s); c.quadraticCurveTo(cx, pTop + 8 * s, cx + wTop * 0.6, pTop + 6 * s) }, 1 * s, black(D ? 0.35 : 0.12), 4 * s)
     ctx.restore()
     ctx.strokeStyle = edge; ctx.lineWidth = 1; ctx.stroke(pocket)
-    dashed(ctx, s, stitch, c => { c.moveTo(cx - wTop + 0.6 * s, pTop + 0.6 * s); c.lineTo(cx + wTop - 0.6 * s, pTop + 0.6 * s) })
-    for (const dir of [-1, 1]) dashed(ctx, s, stitch, c => { c.moveTo(cx + dir * (wTop - 0.6 * s), pTop + 0.6 * s); c.lineTo(cx + dir * (wBot - 0.6 * s), pBot - 6 * s + 0.3 * s) })
+    dashed(ctx, s, stitch, c => { c.moveTo(cx - wTop + r, pTop + 0.6 * s); c.lineTo(cx + wTop - r, pTop + 0.6 * s) })
+    for (const dir of [-1, 1]) {
+      dashed(ctx, s, stitch, c => { c.moveTo(cx + dir * (wTop - 0.4 * s), pTop + r); c.quadraticCurveTo(cx + dir * (wTop + 0.5 * s), side - 4 * s, cx + dir * (wBot - 0.7 * s), side + 0.3 * s) })
+      // bar tacks at the top and bottom of each opening
+      ctx.save(); ctx.strokeStyle = stitch; ctx.lineWidth = Math.max(1, 0.3 * s)
+      for (const pt of [{ x: cx + dir * (wTop + 0.1 * s), y: pTop + 0.9 * s }, { x: cx + dir * (wBot - 0.4 * s), y: side + 0.2 * s }]) {
+        ctx.beginPath(); ctx.moveTo(pt.x - 0.5 * s, pt.y); ctx.lineTo(pt.x + 0.5 * s, pt.y); ctx.stroke()
+      }
+      ctx.restore()
+    }
   }
   ctx.restore()
 }
