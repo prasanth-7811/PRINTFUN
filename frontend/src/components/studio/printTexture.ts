@@ -1,6 +1,6 @@
 import type { CanvasDesign } from '../../types'
 import { CANVAS_SIZE, type Layout, type Rect, type StudioView } from '../../config/printArea'
-import { drawGarment } from './garment2d'
+import { drawGarment, drawGarmentShading } from './garment2d'
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>()
 
@@ -86,5 +86,6 @@ export async function render2DPreview(designs: CanvasDesign[], colourHex: string
   ctx.scale(scale, scale)
   drawGarment(ctx, layout, view, colourHex)
   await drawDesigns(ctx, designs)
+  drawGarmentShading(ctx, layout, view, colourHex)
   return canvas.toDataURL('image/jpeg', 0.85)
 }
