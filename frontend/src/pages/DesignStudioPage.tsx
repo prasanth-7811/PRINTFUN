@@ -10,7 +10,7 @@ import QualityIndicator from '../components/studio/QualityIndicator'
 import { render2DPreview } from '../components/studio/printTexture'
 import { persistImage, shrinkDataUrl } from '../utils/persistImage'
 
-import type { CanvasDesign, Audience } from '../types'
+import type { CanvasDesign, Audience, ProductColour } from '../types'
 import { useAuth } from '../contexts/AuthContext'
 import { useCart } from '../contexts/CartContext'
 import { PRINT_OPTIONS, type PrintOptionId } from '../config/brand'
@@ -30,7 +30,7 @@ function isDarkHex(hex: string) {
   return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 < 128
 }
 
-const FALLBACK_COLOURS = [
+const FALLBACK_COLOURS: ProductColour[] = [
   { name: 'Black', hex: '#1a1a1a' },
   { name: 'White', hex: '#f5f5f5' },
   { name: 'Grey', hex: '#9ca3af' },
@@ -56,7 +56,7 @@ export default function DesignStudioPage() {
   const { isAuthenticated } = useAuth()
   const { addItem } = useCart()
 
-  const [colour, setColour] = useState(FALLBACK_COLOURS[0])
+  const [colour, setColour] = useState<ProductColour>(FALLBACK_COLOURS[0])
   const [view, setView] = useState<View>('front')
   const [cartError, setCartError] = useState('')
   const [frontDesigns, setFrontDesigns] = useState<CanvasDesign[]>([])
@@ -165,10 +165,10 @@ export default function DesignStudioPage() {
 
   // Keep the chosen colour inside the variant's available colours.
   useEffect(() => {
-    if (!productColours.some(c => c.name === colour.name)) {
-      setColour(productColours[0] || FALLBACK_COLOURS[0])
-    }
-  }, [productColours, colour.name])
+    const match = productColours.find(c => c.name === colour.name)
+    if (!match) setColour(productColours[0] || FALLBACK_COLOURS[0])
+    else if (match.hex !== colour.hex || (match.trim || null) !== (colour.trim || null)) setColour(match)
+  }, [productColours, colour.name, colour.hex, colour.trim])
 
   // Drop any quantity for a size this variant doesn't offer.
   useEffect(() => {
@@ -402,7 +402,7 @@ export default function DesignStudioPage() {
       // Mock-up image of each side for the cart and the order.
       const preview = async (side: 'front' | 'back', list: CanvasDesign[]) => {
         if (!list.length) return undefined
-        const url = await render2DPreview(list, colour.hex, layout, side)
+        const url = await render2DPreview(list, colour.hex, layout, side, 600, colour.trim)
         return persistImage(await shrinkDataUrl(url), `${side}-preview`)
       }
       // Store uploaded artwork in cloud storage (when configured) instead of inline.
@@ -517,7 +517,7 @@ export default function DesignStudioPage() {
 
               <div className="mx-auto max-w-md">
                 <TshirtCanvas layout={layout} area={activeArea} areaCm={activeAreaCm} zoneLabel={zoneLabel}
-                  designs={designs} selectedId={selectedId} tshirtColour={colour.hex} view={view}
+                  designs={designs} selectedId={selectedId} tshirtColour={colour.hex} trim={colour.trim} view={view}
                   onSelect={setSelectedId} onCommit={commitDesign} onDelete={() => deleteSelected()} />
               </div>
               {!designs.length && (
@@ -648,9 +648,10 @@ export default function DesignStudioPage() {
                 {productColours.map(c => (
                   <button key={c.name} role="radio" aria-checked={colour.name === c.name} onClick={() => setColour(c)} title={c.name} aria-label={c.name}
                     className={`w-10 h-10 rounded-full border-2 transition-all ${colour.name === c.name ? 'border-black ring-2 ring-offset-2 ring-black' : 'border-zinc-200 hover:border-zinc-400'}`}
-                    style={{ background: c.hex }} />
+                    style={{ background: c.trim ? `conic-gradient(from 200deg, ${c.trim} 0 22%, ${c.hex} 22% 100%)` : c.hex }} />
                 ))}
               </div>
+              {colour.trim && <p className="text-xs text-zinc-500 mt-2">{colour.name} with contrast collar and cuffs</p>}
             </section>
 
             {/* 3. Design */}

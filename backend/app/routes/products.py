@@ -1,4 +1,5 @@
 import os
+import re
 from flask import Blueprint, request, jsonify, current_app
 from werkzeug.utils import secure_filename
 from ..extensions import db
@@ -237,11 +238,30 @@ def delete_product(product_id):
 # Admin variant CRUD — kids/adults variants priced & sized independently
 # ---------------------------------------------------------------------------
 
+_HEX_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+
+
+def _clean_colours(colours):
+    """Colour list as stored on a variant; an invalid contrast trim is dropped."""
+    out = []
+    for c in colours or []:
+        if not isinstance(c, dict) or not c.get('name'):
+            continue
+        c = dict(c)
+        trim = c.get('trim')
+        if trim and isinstance(trim, str) and _HEX_RE.match(trim):
+            c['trim'] = trim.lower()
+        else:
+            c.pop('trim', None)
+        out.append(c)
+    return out
+
+
 def _apply_variant_fields(variant, data):
     for field in ['name', 'slug', 'audience', 'fabric', 'material', 'gsm',
                   'colours', 'sizes', 'images', 'is_active', 'coming_soon']:
         if field in data:
-            setattr(variant, field, data[field])
+            setattr(variant, field, _clean_colours(data[field]) if field == 'colours' else data[field])
     if 'price' in data:
         variant.price = data['price'] if data['price'] not in (None, '') else None
 
@@ -285,12 +305,7 @@ def create_variant(product_id):
 def update_variant(variant_id):
     variant = ProductVariant.query.get_or_404(variant_id)
     data = request.get_json()
-    for field in ['name', 'slug', 'audience', 'fabric', 'material', 'gsm',
-                  'colours', 'sizes', 'images', 'is_active', 'coming_soon']:
-        if field in data:
-            setattr(variant, field, data[field])
-    if 'price' in data:
-        variant.price = data['price'] if data['price'] not in (None, '') else None
+    _apply_variant_fields(variant, data)
 
     # Keep inventory rows in sync with the configured colours/sizes.
     wanted = {(c.get('name'), s) for c in (variant.colours or []) for s in (variant.sizes or [])}

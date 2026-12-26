@@ -74,7 +74,7 @@ export async function renderPrintArea(
 }
 
 /** Flat, true-to-scale 2D mock-up (garment + artwork), used as preview/fallback. */
-export async function render2DPreview(designs: CanvasDesign[], colourHex: string, layout: Layout, view: StudioView, width = 600): Promise<string> {
+export async function render2DPreview(designs: CanvasDesign[], colourHex: string, layout: Layout, view: StudioView, width = 600, trim?: string | null): Promise<string> {
   const { width: W, height: H } = CANVAS_SIZE
   const scale = width / W
   const canvas = document.createElement('canvas')
@@ -84,7 +84,7 @@ export async function render2DPreview(designs: CanvasDesign[], colourHex: string
   ctx.fillStyle = '#f4f4f5'
   ctx.fillRect(0, 0, canvas.width, canvas.height)
   ctx.scale(scale, scale)
-  drawGarment(ctx, layout, view, colourHex)
+  drawGarment(ctx, layout, view, colourHex, trim)
   await drawDesigns(ctx, designs)
   drawGarmentShading(ctx, layout, view, colourHex)
   return canvas.toDataURL('image/jpeg', 0.85)

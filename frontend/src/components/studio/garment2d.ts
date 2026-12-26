@@ -207,7 +207,13 @@ function ribs(ctx: CanvasRenderingContext2D, a: (t: number) => Pt, b: (t: number
   ctx.stroke(); ctx.restore()
 }
 
-export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view: StudioView, colour: string) {
+const HEX_RE = /^#[0-9a-f]{6}$/i
+
+/**
+ * ``trim``: optional contrast colour for the collar rib, sleeve cuffs (and hoodie
+ * cuffs, waistband and drawstrings), e.g. a black tee with a lime collar.
+ */
+export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view: StudioView, colour: string, trim?: string | null) {
   const g = geometry(layout, view)
   const { spec, s, cx, neckY, hps, hem, halfChest, halfNeck, L, R, neckL, neckR, neckMid, neckCtl } = g
   const D = isDark(colour)
@@ -217,6 +223,9 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
   const inside = shade(colour, D ? -0.12 : -0.3)
   const body = silhouette(g)
   const crew = spec.kind !== 'polo' && spec.kind !== 'hoodie'
+  const tr = trim && HEX_RE.test(trim) ? trim : null
+  const ribFill = tr || rib
+  const ribLine = isDark(ribFill) ? white(0.08) : black(0.09)
 
   ctx.save()
   ctx.lineJoin = 'round'
@@ -255,17 +264,17 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
     top.quadraticCurveTo(cl.x, cl.y, neckL.x, neckL.y)
     top.closePath()
     const ig = ctx.createLinearGradient(0, hps, 0, neckY)
-    if (view === 'front') { ig.addColorStop(0, shade(colour, D ? -0.04 : -0.18)); ig.addColorStop(1, inside) } else { ig.addColorStop(0, rib); ig.addColorStop(1, inside) }
+    if (view === 'front') { ig.addColorStop(0, shade(colour, D ? -0.04 : -0.18)); ig.addColorStop(1, inside) } else { ig.addColorStop(0, ribFill); ig.addColorStop(0.7, tr ? shade(tr, -0.15) : inside); ig.addColorStop(1, inside) }
     ctx.fillStyle = ig; ctx.fill(top)
     if (view === 'front') {
       // back neck rib (seen from inside) + neck tape
       const w = 1.5 * s
       const outer = (t: number) => quad(neckL, { x: cx, y: hps + backDrop * 2 }, neckR, t)
       const inner = (t: number) => quad({ x: neckL.x + 0.5 * s, y: neckL.y + w }, { x: cx, y: hps + backDrop * 2 + w }, { x: neckR.x - 0.5 * s, y: neckR.y + w }, t)
-      ctx.fillStyle = rib
+      ctx.fillStyle = ribFill
       ctx.beginPath(); ctx.moveTo(neckL.x, neckL.y); ctx.quadraticCurveTo(cx, hps + backDrop * 2, neckR.x, neckR.y)
       ctx.lineTo(neckR.x - 0.5 * s, neckR.y + w); ctx.quadraticCurveTo(cx, hps + backDrop * 2 + w, neckL.x + 0.5 * s, neckL.y + w); ctx.closePath(); ctx.fill()
-      ribs(ctx, outer, inner, 40, D ? white(0.06) : black(0.07))
+      ribs(ctx, outer, inner, 40, ribLine)
       soft(ctx, c => { const a = inner(0.08), b = inner(0.92); c.moveTo(a.x, a.y + 0.6 * s); c.quadraticCurveTo(cx, hps + backDrop * 2 + w + 0.6 * s, b.x, b.y + 0.6 * s) }, 1 * s, black(D ? 0.6 : 0.25), 2 * s)
     }
   }
@@ -280,12 +289,6 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
 
   ctx.save()
   ctx.clip(body)
-  lighting(ctx, g, colour)
-  const tex = fabricNoise()
-  if (tex) {
-    const pat = ctx.createPattern(tex, 'repeat')
-    if (pat) { ctx.globalAlpha = D ? 0.07 : 0.06; ctx.fillStyle = pat; ctx.fill(body); ctx.globalAlpha = 1 }
-  }
 
   // Cuffs and hem
   for (const P of [L, R]) {
@@ -293,12 +296,19 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
     const back = { x: -P.u.x * cuff, y: -P.u.y * cuff }
     const a = { x: P.outerTop.x + back.x, y: P.outerTop.y + back.y }, b = { x: P.outerBottom.x + back.x, y: P.outerBottom.y + back.y }
     if (g.longSleeve) {
-      ctx.fillStyle = rib
+      ctx.fillStyle = ribFill
       ctx.beginPath(); ctx.moveTo(a.x - P.p.x * 2 * s, a.y - P.p.y * 2 * s); ctx.lineTo(P.outerTop.x - P.p.x * 2 * s + P.u.x * 2 * s, P.outerTop.y - P.p.y * 2 * s + P.u.y * 2 * s)
       ctx.lineTo(P.outerBottom.x + P.p.x * 2 * s + P.u.x * 2 * s, P.outerBottom.y + P.p.y * 2 * s + P.u.y * 2 * s); ctx.lineTo(b.x + P.p.x * 2 * s, b.y + P.p.y * 2 * s); ctx.closePath(); ctx.fill()
-      ribs(ctx, t => lerp(a, b, t), t => lerp(P.outerTop, P.outerBottom, t), 14, D ? white(0.07) : black(0.08))
+      ribs(ctx, t => lerp(a, b, t), t => lerp(P.outerTop, P.outerBottom, t), 14, ribLine)
       soft(ctx, c => { c.moveTo(a.x, a.y); c.lineTo(b.x, b.y) }, 0.8 * s, black(D ? 0.6 : 0.25), 1.5 * s)
     } else {
+      if (tr) {
+        // contrast sleeve band
+        ctx.fillStyle = tr
+        ctx.beginPath(); ctx.moveTo(a.x - P.p.x * 2 * s, a.y - P.p.y * 2 * s); ctx.lineTo(P.outerTop.x - P.p.x * 2 * s + P.u.x * 2 * s, P.outerTop.y - P.p.y * 2 * s + P.u.y * 2 * s)
+        ctx.lineTo(P.outerBottom.x + P.p.x * 2 * s + P.u.x * 2 * s, P.outerBottom.y + P.p.y * 2 * s + P.u.y * 2 * s); ctx.lineTo(b.x + P.p.x * 2 * s, b.y + P.p.y * 2 * s); ctx.closePath(); ctx.fill()
+        ribs(ctx, t => lerp(a, b, t), t => lerp(P.outerTop, P.outerBottom, t), 18, ribLine)
+      }
       for (const d of [0, 0.5 * s]) {
         dashed(ctx, s, stitch, c => { c.moveTo(a.x - P.p.x * 2 * s + P.u.x * d, a.y - P.p.y * 2 * s + P.u.y * d); c.lineTo(b.x + P.p.x * 2 * s + P.u.x * d, b.y + P.p.y * 2 * s + P.u.y * d) })
       }
@@ -307,14 +317,21 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
   }
   const hemBand = (spec.kind === 'hoodie' ? 6 : 2.2) * s
   if (spec.kind === 'hoodie') {
-    ctx.fillStyle = rib
+    ctx.fillStyle = ribFill
     ctx.beginPath(); ctx.moveTo(cx - halfChest * 2, hem - hemBand); ctx.quadraticCurveTo(cx, hem - hemBand + 1.2 * s, cx + halfChest * 2, hem - hemBand); ctx.lineTo(cx + halfChest * 2, hem + 3 * s); ctx.lineTo(cx - halfChest * 2, hem + 3 * s); ctx.closePath(); ctx.fill()
-    ribs(ctx, t => ({ x: cx - halfChest + t * halfChest * 2, y: hem - hemBand + 0.6 * s }), t => ({ x: cx - halfChest + t * halfChest * 2, y: hem + 2 * s }), 70, D ? white(0.06) : black(0.07))
+    ribs(ctx, t => ({ x: cx - halfChest + t * halfChest * 2, y: hem - hemBand + 0.6 * s }), t => ({ x: cx - halfChest + t * halfChest * 2, y: hem + 2 * s }), 70, ribLine)
     soft(ctx, c => { c.moveTo(cx - halfChest, hem - hemBand); c.quadraticCurveTo(cx, hem - hemBand + 1.2 * s, cx + halfChest, hem - hemBand) }, 0.8 * s, black(D ? 0.6 : 0.25), 1.5 * s)
   } else {
     for (const d of [hemBand, hemBand - 0.5 * s]) {
       dashed(ctx, s, stitch, c => { c.moveTo(cx - halfChest * 1.1, hem - d); c.quadraticCurveTo(cx, hem + 1.2 * s - d, cx + halfChest * 1.1, hem - d) })
     }
+  }
+
+  lighting(ctx, g, colour)
+  const tex = fabricNoise()
+  if (tex) {
+    const pat = ctx.createPattern(tex, 'repeat')
+    if (pat) { ctx.globalAlpha = D ? 0.07 : 0.06; ctx.fillStyle = pat; ctx.fill(body); ctx.globalAlpha = 1 }
   }
 
   // Armhole seams with a little shadow
@@ -339,12 +356,13 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
     const L2 = { x: neckL.x - w * 0.6, y: neckL.y + w * 0.25 }, R2 = { x: neckR.x + w * 0.6, y: neckR.y + w * 0.25 }, M2 = { x: cx, y: neckY + w }
     const cl2 = { x: cl.x - w * 0.5, y: cl.y + w }, cr2 = { x: cr.x + w * 0.5, y: cr.y + w }
     const seamC = (t: number) => (t < 0.5 ? quad(L2, cl2, M2, t * 2) : quad(M2, cr2, R2, (t - 0.5) * 2))
-    ctx.fillStyle = rib
+    ctx.fillStyle = ribFill
     ctx.beginPath()
     ctx.moveTo(neckL.x, neckL.y); ctx.quadraticCurveTo(cl.x, cl.y, neckMid.x, neckMid.y); ctx.quadraticCurveTo(cr.x, cr.y, neckR.x, neckR.y)
     ctx.lineTo(R2.x, R2.y); ctx.quadraticCurveTo(cr2.x, cr2.y, M2.x, M2.y); ctx.quadraticCurveTo(cl2.x, cl2.y, L2.x, L2.y)
     ctx.closePath(); ctx.fill()
-    ribs(ctx, open, seamC, 60, D ? white(0.07) : black(0.08))
+    ribs(ctx, open, seamC, 60, ribLine)
+    if (tr) { const rg = ctx.createLinearGradient(cx - halfNeck * 1.2, 0, cx + halfNeck * 1.2, 0); rg.addColorStop(0, black(0.25)); rg.addColorStop(0.5, white(0.12)); rg.addColorStop(1, black(0.25)); ctx.fillStyle = rg; ctx.fill() }
     ctx.strokeStyle = edge; ctx.lineWidth = 0.8; ctx.stroke()
     // light catches the top of the rib, shadow under it
     soft(ctx, c => { const a = open(0.04), b = open(0.96); c.moveTo(a.x, a.y + 0.3 * s); c.quadraticCurveTo(cl.x, neckY + 0.3 * s, cx, neckY + 0.3 * s); c.quadraticCurveTo(cr.x, neckY + 0.3 * s, b.x, b.y + 0.3 * s) }, 0.5 * s, white(D ? 0.12 : 0.4), 1.2 * s)
@@ -408,6 +426,10 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
         const cg = ctx.createLinearGradient(cx + dir * halfNeck, hps, cx + dir * 1.2 * s, neckY)
         cg.addColorStop(0, white(D ? 0.06 : 0.3)); cg.addColorStop(1, black(D ? 0.25 : 0.08))
         ctx.fillStyle = cg; ctx.fill(c); ctx.stroke(c)
+        if (tr) {
+          ctx.save(); ctx.clip(c); ctx.strokeStyle = tr; ctx.lineWidth = 1.1 * s
+          ctx.beginPath(); ctx.moveTo(cx + dir * (halfNeck + 3.5 * s), hps + 7 * s); ctx.lineTo(cx + dir * 1.2 * s, neckY + 1 * s); ctx.stroke(); ctx.restore()
+        }
         dashed(ctx, s, stitch, k2 => { k2.moveTo(cx + dir * (halfNeck + 2.9 * s), hps + 6.4 * s); k2.lineTo(cx + dir * 1.9 * s, neckY + 0.4 * s) })
       }
     } else {
@@ -423,6 +445,10 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
       const cg = ctx.createLinearGradient(0, hps - 3.4 * s, 0, hps + 2 * s)
       cg.addColorStop(0, white(D ? 0.08 : 0.35)); cg.addColorStop(1, black(D ? 0.3 : 0.1))
       ctx.fillStyle = cg; ctx.fill(c); ctx.stroke(c)
+      if (tr) {
+        ctx.save(); ctx.clip(c); ctx.strokeStyle = tr; ctx.lineWidth = 1.1 * s
+        ctx.beginPath(); ctx.moveTo(neckL.x - 0.4 * s, hps - 2.4 * s); ctx.quadraticCurveTo(cx, hps - 3.4 * s, neckR.x + 0.4 * s, hps - 2.4 * s); ctx.stroke(); ctx.restore()
+      }
       dashed(ctx, s, stitch, k2 => { k2.moveTo(neckL.x - 0.1 * s, hps - 1.9 * s); k2.quadraticCurveTo(cx, hps - 2.8 * s, neckR.x + 0.1 * s, hps - 1.9 * s) })
     }
   }
@@ -436,7 +462,7 @@ export function drawGarment(ctx: CanvasRenderingContext2D, layout: Layout, view:
     ctx.restore()
     dashed(ctx, s, stitch, c => { c.moveTo(neckL.x - 0.8 * s, neckL.y + 0.6 * s); c.quadraticCurveTo(cl.x - 0.8 * s, cl.y + 1.2 * s, neckMid.x, neckMid.y + 1.2 * s); c.quadraticCurveTo(cr.x + 0.8 * s, cr.y + 1.2 * s, neckR.x + 0.8 * s, neckR.y + 0.6 * s) })
     // drawstrings
-    const cord = D ? '#e4e4e7' : '#3f3f46'
+    const cord = tr || (D ? '#e4e4e7' : '#3f3f46')
     for (const dir of [-1, 1]) {
       const top = { x: cx + dir * 3 * s, y: neckY - 0.6 * s }
       const end = { x: cx + dir * 3.6 * s, y: neckY + 12 * s }

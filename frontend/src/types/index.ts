@@ -54,6 +54,8 @@ export interface ProductColour {
   name: string
   hex: string
   image?: string
+  /** Contrast colour of the collar rib and sleeve cuffs (hex), if the garment has one. */
+  trim?: string | null
 }
 
 export interface ProductVariant {

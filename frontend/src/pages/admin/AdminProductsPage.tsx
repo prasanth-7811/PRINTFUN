@@ -19,6 +19,16 @@ const COLOUR_CHOICES = [
   { name: 'Light Brown', hex: '#b08968' }, { name: 'Half White', hex: '#eee9e0' },
 ]
 
+// Contrast collar / cuff colours offered in the variant editor.
+const TRIM_CHOICES = [
+  { name: 'Lime', hex: '#a3e635' }, { name: 'Neon Yellow', hex: '#e5ff3a' },
+  { name: 'Black', hex: '#1a1a1a' }, { name: 'White', hex: '#f5f5f5' },
+  { name: 'Grey', hex: '#9ca3af' }, { name: 'Red', hex: '#dc2626' },
+  { name: 'Orange', hex: '#ea580c' }, { name: 'Gold', hex: '#d4a017' },
+  { name: 'Royal Blue', hex: '#2563eb' }, { name: 'Navy', hex: '#1e3a5f' },
+  { name: 'Maroon', hex: '#7f1d1d' }, { name: 'Pink', hex: '#ec4899' },
+]
+
 type ProductForm = {
   name: string; slug: string; type: string; base_price: number
   description: string; fabric: string; gsm: number | ''
@@ -352,6 +362,10 @@ function VariantRow({
   const [price, setPrice] = useState<string>(variant.price?.toString() ?? '')
   const [sizes, setSizes] = useState<string[]>(variant.sizes || [])
   const [chosenColours, setChosenColours] = useState<string[]>((variant.colours || []).map(c => c.name))
+  const [trims, setTrims] = useState<Record<string, string>>(() =>
+    Object.fromEntries((variant.colours || []).filter(c => c.trim).map(c => [c.name, c.trim as string])))
+  // Colours saved on the variant that aren't in the standard palette stay selectable.
+  const colourChoices = [...COLOUR_CHOICES, ...(variant.colours || []).filter(c => !COLOUR_CHOICES.some(x => x.name === c.name))]
   const [fabric, setFabric] = useState(variant.fabric || '')
   const [gsm, setGsm] = useState<string>(variant.gsm?.toString() ?? '')
   const [isActive, setIsActive] = useState(variant.is_active)
@@ -367,7 +381,12 @@ function VariantRow({
       audience: vAudience,
       price: price === '' ? null : Number(price),
       sizes,
-      colours: COLOUR_CHOICES.filter(c => chosenColours.includes(c.name)),
+      // Keep each colour's saved details (photo etc.); set or clear its trim.
+      colours: colourChoices.filter(c => chosenColours.includes(c.name)).map(c => {
+        const saved = (variant.colours || []).find(x => x.name === c.name)
+        const { trim: _old, ...base } = { ...c, ...(saved || {}) }
+        return trims[c.name] ? { ...base, trim: trims[c.name] } : base
+      }),
       fabric: fabric || null,
       gsm: gsm === '' ? null : Number(gsm),
       is_active: isActive,
@@ -466,13 +485,46 @@ function VariantRow({
       <div>
         <label className="text-xs font-medium text-zinc-500 mb-1.5 block">Colours</label>
         <div className="flex flex-wrap gap-1.5">
-          {COLOUR_CHOICES.map(c => (
+          {colourChoices.map(c => (
             <button key={c.name} onClick={() => toggleColour(c.name)} type="button" title={c.name}
               className={`w-7 h-7 rounded-full border-2 transition-all ${chosenColours.includes(c.name) ? 'border-black scale-110' : 'border-zinc-200'}`}
               style={{ background: c.hex }} />
           ))}
         </div>
       </div>
+
+      {chosenColours.length > 0 && (
+        <div>
+          <label className="text-xs font-medium text-zinc-500 mb-1.5 block">Contrast collar &amp; cuffs (optional, per colour)</label>
+          <div className="space-y-1.5">
+            {colourChoices.filter(c => chosenColours.includes(c.name)).map(c => {
+              const t = trims[c.name] || ''
+              return (
+                <div key={c.name} className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="w-5 h-5 rounded-full border border-zinc-200" style={{ background: t ? `conic-gradient(from 200deg, ${t} 0 22%, ${c.hex} 22% 100%)` : c.hex }} />
+                  <span className="w-24 truncate text-zinc-700">{c.name}</span>
+                  <select value={TRIM_CHOICES.some(x => x.hex === t) || !t ? t : 'custom'} aria-label={`Trim for ${c.name}`}
+                    onChange={e => setTrims(prev => {
+                      const next = { ...prev }
+                      if (e.target.value === '') delete next[c.name]
+                      else if (e.target.value !== 'custom') next[c.name] = e.target.value
+                      else next[c.name] = t || '#a3e635'
+                      return next
+                    })}
+                    className="px-2 py-1 border border-zinc-200 rounded-lg bg-white">
+                    <option value="">No trim (same colour)</option>
+                    {TRIM_CHOICES.map(x => <option key={x.hex} value={x.hex}>{x.name}</option>)}
+                    <option value="custom">Custom…</option>
+                  </select>
+                  {t && <input type="color" value={t} aria-label={`Custom trim for ${c.name}`}
+                    onChange={e => setTrims(prev => ({ ...prev, [c.name]: e.target.value }))}
+                    className="w-7 h-7 rounded border border-zinc-200 cursor-pointer" />}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-4 pt-1">
         <label className="flex items-center gap-2 text-xs cursor-pointer">

@@ -7,6 +7,8 @@ interface Props {
   designs: CanvasDesign[]
   selectedId: string | null
   tshirtColour: string
+  /** Contrast collar / cuff colour of this garment colour, if any. */
+  trim?: string | null
   view: StudioView
   onSelect: (id: string | null) => void
   /** Called once when a move / resize / rotate / pinch / nudge finishes (one undo step). */
@@ -40,7 +42,7 @@ function toLocal(p: Pt, d: CanvasDesign): Pt {
 }
 
 export default function TshirtCanvas({
-  designs, selectedId, tshirtColour, view, onSelect, onCommit, onDelete, layout, area, areaCm, zoneLabel,
+  designs, selectedId, tshirtColour, trim, view, onSelect, onCommit, onDelete, layout, area, areaCm, zoneLabel,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const images = useRef<Record<string, HTMLImageElement>>({})
@@ -96,7 +98,7 @@ export default function TshirtCanvas({
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
 
-    drawGarment(ctx, layout, view, tshirtColour)
+    drawGarment(ctx, layout, view, tshirtColour, trim)
 
     // Print area outline (light on dark garments)
     const n = parseInt(tshirtColour.replace('#', '').padEnd(6, '0').slice(0, 6), 16)
@@ -169,7 +171,7 @@ export default function TshirtCanvas({
       ctx.restore()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown, selectedId, tshirtColour, view, layout, area, areaCm, zoneLabel, guides, imagesReady])
+  }, [shown, selectedId, tshirtColour, trim, view, layout, area, areaCm, zoneLabel, guides, imagesReady])
 
   // Coalesce redraws to one per animation frame.
   const raf = useRef(0)
