@@ -79,7 +79,8 @@ def _admin(kind, subject, body_html, text, wa_key='ADMIN_ALERT', wa_params=None)
     """Alert every admin email and WhatsApp number."""
     for addr in admin_emails():
         _email(kind, addr, subject, 'Admin', body_html, text, footer=ADMIN_FOOTER)
-    _log(f'whatsapp_{kind}', 'admin', whatsapp.send_admin(text, wa_key, wa_params))
+    short = f'{subject}\nDetails in your email or the admin panel: {_base()}/admin/orders'
+    _log(f'whatsapp_{kind}', 'admin', whatsapp.send_admin(text, wa_key, wa_params, short=short))
 
 
 def _base():

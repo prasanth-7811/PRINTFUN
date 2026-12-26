@@ -54,6 +54,10 @@ const POLICIES: Record<string, Policy> = {
         <>We sell kids' sizes, but accounts and orders are for adults (18 or over). A parent or guardian should place orders for children. We do not knowingly collect personal data from children.</>) },
       { heading: 'Your choices and rights', body: (
         <>You can view and update your details from your account. Under <b>My Account → Privacy &amp; Data</b> you can download a copy of your data and delete your account yourself, once your orders are delivered or cancelled. You can also email us for a copy, a correction or deletion; we will respond within a reasonable time, subject to records we must keep by law (for example, invoices). We process personal data in line with India's Digital Personal Data Protection Act, 2023.</>) },
+      { heading: 'Privacy complaints (Grievance Officer)', body: (
+        <>For any concern about your personal data, write to our Grievance Officer at <a href="mailto:printheavenstudio@gmail.com" className="underline">printheavenstudio@gmail.com</a> with the subject "Privacy". We reply within 2 working days and aim to resolve every complaint within 30 days. If you are not satisfied with our answer, you can complain to the Data Protection Board of India.</>) },
+      { heading: 'If a data breach happens', body: (
+        <>If your personal data is ever exposed, we will tell you and the Data Protection Board of India without delay, explain what happened and what we are doing about it, and tell you what you can do to protect yourself.</>) },
       { heading: 'Contact', body: contact },
     ],
   },

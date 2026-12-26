@@ -119,3 +119,19 @@ def test_cron_endpoint_needs_the_secret(client, app):
     assert client.get('/api/cron/cleanup', headers={'Authorization': 'Bearer wrong'}).status_code == 401
     r = client.get('/api/cron/cleanup', headers={'Authorization': 'Bearer s3cret-value'})
     assert r.status_code == 200 and 'removed' in r.get_json()
+
+
+def test_callmebot_alert_has_no_customer_details(app, monkeypatch):
+    from app.utils import whatsapp
+    from app.services import notify
+    sent = []
+    monkeypatch.setattr(whatsapp, 'callmebot_keys', lambda: ['key'])
+    monkeypatch.setattr(whatsapp, 'get_alert_phones', lambda: ['+919000000001'])
+    monkeypatch.setattr(whatsapp, '_send_callmebot', lambda phone, body, key: sent.append(body) or 'callmebot')
+    monkeypatch.setattr(notify, 'admin_emails', lambda: [])
+    with app.test_request_context():
+        notify._admin('admin_new_order', 'New order #PH-9 — ₹479', '<p>html</p>',
+                      'New order PH-9\nCustomer: Asha (9876543210)\nDeliver to: 1 Main St, Chennai')
+    assert len(sent) == 1
+    assert 'PH-9' in sent[0] and '₹479' in sent[0]
+    assert 'Asha' not in sent[0] and '9876543210' not in sent[0] and 'Main St' not in sent[0]

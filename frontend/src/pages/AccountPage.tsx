@@ -1,9 +1,23 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { User, Package, Heart, Bookmark, MapPin, Bell, Lock, LogOut, BadgeCheck, ShieldCheck, Download, Trash2 } from 'lucide-react'
 import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/auth'
+import api from '../services/api'
 import { PasswordField } from '../components/auth/AuthFields'
+
+interface AccountNotification { id: number; title: string; message: string; is_read: boolean; created_at: string }
+
+function timeAgo(iso: string) {
+  const secs = Math.max(0, (Date.now() - new Date(iso.endsWith('Z') ? iso : iso + 'Z').getTime()) / 1000)
+  if (secs < 60) return 'just now'
+  const units: [number, string][] = [[86400 * 365, 'year'], [86400 * 30, 'month'], [86400, 'day'], [3600, 'hour'], [60, 'minute']]
+  for (const [size, name] of units) {
+    const n = Math.floor(secs / size)
+    if (n >= 1) return `${n} ${name}${n > 1 ? 's' : ''} ago`
+  }
+  return 'just now'
+}
 
 const TABS = [
   { id: 'profile', label: 'Profile', icon: User },
@@ -26,6 +40,22 @@ export default function AccountPage() {
   const [pwOk, setPwOk] = useState(false)
   const [pwLoading, setPwLoading] = useState(false)
   const navigate = useNavigate()
+  const [notes, setNotes] = useState<AccountNotification[] | null>(null)
+  const [notesError, setNotesError] = useState(false)
+
+  useEffect(() => {
+    if (activeTab !== 'notifications') return
+    let cancelled = false
+    setNotesError(false)
+    api.get('/notifications', { params: { per_page: 50 } })
+      .then(res => {
+        if (cancelled) return
+        setNotes(res.data.items as AccountNotification[])
+        if (res.data.unread > 0) api.put('/notifications/read-all').catch(() => {})
+      })
+      .catch(() => { if (!cancelled) setNotesError(true) })
+    return () => { cancelled = true }
+  }, [activeTab])
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState('')
   const [confirmWord, setConfirmWord] = useState('')
@@ -213,21 +243,26 @@ export default function AccountPage() {
             {activeTab === 'notifications' && (
               <div className="bg-white rounded-2xl border border-zinc-100 p-6">
                 <h2 className="font-bold text-lg text-zinc-900 mb-4">Notifications</h2>
-                <div className="space-y-3">
-                  {[
-                    { title: 'Order #TZ-2024-001 is being printed', time: '2 hours ago', read: false },
-                    { title: 'Your design has been approved!', time: '1 day ago', read: true },
-                    { title: 'Order #TZ-2024-001 confirmed', time: '2 days ago', read: true },
-                  ].map((n, i) => (
-                    <div key={i} className={`flex gap-3 p-3 rounded-xl ${n.read ? '' : 'bg-blue-50'}`}>
-                      <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${n.read ? 'bg-zinc-200' : 'bg-blue-500'}`} />
-                      <div>
-                        <p className={`text-sm ${n.read ? 'text-zinc-600' : 'text-zinc-900 font-medium'}`}>{n.title}</p>
-                        <p className="text-xs text-zinc-400 mt-0.5">{n.time}</p>
+                {notesError ? (
+                  <p className="text-sm text-red-600">Could not load your notifications. Please try again.</p>
+                ) : notes === null ? (
+                  <p className="text-sm text-zinc-400">Loading...</p>
+                ) : notes.length === 0 ? (
+                  <p className="text-zinc-400 text-sm">No notifications yet. Updates about your orders will appear here.</p>
+                ) : (
+                  <div className="space-y-3" data-testid="notification-list">
+                    {notes.map(n => (
+                      <div key={n.id} className={`flex gap-3 p-3 rounded-xl ${n.is_read ? '' : 'bg-blue-50'}`}>
+                        <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${n.is_read ? 'bg-zinc-200' : 'bg-blue-500'}`} />
+                        <div className="min-w-0">
+                          <p className={`text-sm ${n.is_read ? 'text-zinc-600' : 'text-zinc-900 font-medium'}`}>{n.title}</p>
+                          {n.message && <p className="text-sm text-zinc-500 mt-0.5 break-words">{n.message}</p>}
+                          <p className="text-xs text-zinc-400 mt-0.5">{timeAgo(n.created_at)}</p>
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 

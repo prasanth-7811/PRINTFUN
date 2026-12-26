@@ -45,3 +45,6 @@ Thumbs.db
 # Coverage
 .coverage
 htmlcov/
+
+.vercel
+.env*

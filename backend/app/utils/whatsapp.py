@@ -192,8 +192,11 @@ def send_whatsapp(to_phone, body, key=None, params=None):
     return 'dev'
 
 
-def send_admin(body, key='ADMIN_ALERT', params=None):
+def send_admin(body, key='ADMIN_ALERT', params=None, short=None):
     """Send to every admin number. CallMeBot (free) first when set up, else the business API.
+
+    CallMeBot is a third-party relay with no data agreement, so it gets only
+    ``short`` (order number, total, link) when given, never customer details.
 
     Returns a list of '<number-suffix>: outcome' strings; never raises.
     """
@@ -202,7 +205,7 @@ def send_admin(body, key='ADMIN_ALERT', params=None):
     for i, phone in enumerate(get_alert_phones()):
         try:
             if keys:
-                outcome = _send_callmebot(phone, body, keys[min(i, len(keys) - 1)])
+                outcome = _send_callmebot(phone, short or body, keys[min(i, len(keys) - 1)])
             else:
                 outcome = send_whatsapp(phone, body, key, params if params is not None else [body])
         except Exception as exc:
