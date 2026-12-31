@@ -108,11 +108,12 @@ export const authService = {
     return res.data as AuthResponse
   },
 
-  async logout() {
+  /** Ends this session on the server. Pass the token: the page forgets it straight away. */
+  async logout(token?: string | null) {
     try {
-      await api.post('/auth/logout')
+      await api.post('/auth/logout', null, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
     } catch {
-      // Stateless logout — the token is discarded client-side regardless.
+      // Offline or already signed out: the token is discarded in the browser regardless.
     }
   },
 

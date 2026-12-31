@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import Avatar from '../ui/Avatar'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Search, Heart, User, ShoppingBag, Menu, X, ChevronDown, BadgeCheck } from 'lucide-react'
 import { BRAND } from '../../config/brand'
@@ -87,7 +88,7 @@ export default function Navbar() {
                   className="p-2 rounded-lg hover:bg-zinc-100 transition-colors flex items-center gap-1"
                   aria-label="Account"
                 >
-                  <User size={20} />
+                  {isAuthenticated && user?.avatar ? <Avatar name={user.name} src={user.avatar} className="w-6 h-6 text-[10px]" /> : <User size={20} />}
                   {isAuthenticated && <ChevronDown size={14} className="text-zinc-400" />}
                 </button>
                 {accountOpen && (

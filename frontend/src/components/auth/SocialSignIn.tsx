@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Smartphone } from 'lucide-react'
-import { authService, type AuthOptions } from '../../services/auth'
+import { authService } from '../../services/auth'
+import { useAuthOptions } from '../../hooks/useAuthOptions'
 import { useAuth } from '../../contexts/AuthContext'
 import { FormField, SubmitButton, useCountdown } from './AuthFields'
 
@@ -34,9 +35,14 @@ function loadGsi(): Promise<void> {
  * Works for both sign-in and sign-up: new customers get an account on the spot.
  * Renders nothing when neither method is switched on in the backend.
  */
-export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'register'; onDone: () => void }) {
+export default function SocialSignIn({ mode, onDone, divider = true }: {
+  mode: 'login' | 'register'
+  onDone: () => void
+  /** Show the "or use email" line (when an email form follows). */
+  divider?: boolean
+}) {
   const { signInWithSession } = useAuth()
-  const [options, setOptions] = useState<AuthOptions | null>(null)
+  const { options } = useAuthOptions()
   const [error, setError] = useState('')
   const googleRef = useRef<HTMLDivElement>(null)
   const [googleBusy, setGoogleBusy] = useState(false)
@@ -53,10 +59,6 @@ export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'regist
   const [sendKey, setSendKey] = useState(0)
   const remaining = useCountdown(60, step === 'code', sendKey)
 
-  useEffect(() => {
-    authService.getOptions().then(setOptions).catch(() => setOptions({ google_client_id: null, phone_otp: false }))
-  }, [])
-
   // Google button
   useEffect(() => {
     const clientId = options?.google_client_id
@@ -67,6 +69,8 @@ export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'regist
         if (cancelled || !googleRef.current) return
         window.google.accounts.id.initialize({
           client_id: clientId,
+          ux_mode: 'popup',
+          cancel_on_tap_outside: true,
           callback: async ({ credential }: { credential: string }) => {
             setError('')
             setGoogleBusy(true)
@@ -75,7 +79,8 @@ export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'regist
               await signInWithSession(res.token, res.user)
               onDone()
             } catch (err: any) {
-              setError(err?.response?.data?.message || 'Google sign-in failed. Please try again.')
+              setError(err?.response?.data?.message
+                || (err?.response ? 'Google sign-in failed. Please try again.' : 'No connection. Check your internet and try again.'))
             } finally {
               setGoogleBusy(false)
             }
@@ -84,7 +89,7 @@ export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'regist
         const width = Math.min(400, googleRef.current.offsetWidth || 320)
         window.google.accounts.id.renderButton(googleRef.current, {
           type: 'standard',
-          theme: 'outline',
+          theme: 'filled_black',
           size: 'large',
           shape: 'pill',
           text: mode === 'register' ? 'signup_with' : 'continue_with',
@@ -280,11 +285,13 @@ export default function SocialSignIn({ mode, onDone }: { mode: 'login' | 'regist
         <Link to="/privacy" className="underline hover:text-black">Privacy Policy</Link>.
       </p>
 
-      <div className="flex items-center gap-3 mt-6">
-        <div className="h-px flex-1 bg-zinc-200" />
-        <span className="text-xs text-zinc-400">or use email</span>
-        <div className="h-px flex-1 bg-zinc-200" />
-      </div>
+      {divider && (
+        <div className="flex items-center gap-3 mt-6">
+          <div className="h-px flex-1 bg-zinc-200" />
+          <span className="text-xs text-zinc-400">or use email</span>
+          <div className="h-px flex-1 bg-zinc-200" />
+        </div>
+      )}
     </div>
   )
 }

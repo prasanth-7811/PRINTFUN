@@ -4,6 +4,8 @@ export interface User {
   /** null for accounts created with a mobile number only */
   email: string | null
   has_email?: boolean
+  /** false for accounts that sign in with Google (or a mobile code) only */
+  has_password?: boolean
   phone?: string
   role: 'customer' | 'admin'
   avatar?: string

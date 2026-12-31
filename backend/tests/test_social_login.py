@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 from unittest import mock
 
 import pytest
-from conftest import make_user
+from conftest import make_user, login
 from test_checkout import ADDRESS, add
 from app.extensions import db
 from app.models import User, AuthToken
@@ -194,3 +194,61 @@ def test_sms_provider_requests(monkeypatch):
                         seen.update(url=url, params=params) or R({'type': 'success'}))
     assert sms.send_otp_sms('9876543210', '123456') == 'msg91'
     assert seen['params']['mobile'] == '919876543210' and seen['params']['otp'] == '123456'
+
+
+# --- Google-only accounts: no password, takeover protection, profile ----------
+
+def test_google_new_account_has_no_password(client, google):
+    with mock.patch('requests.get', return_value=google_ok(email='newp@gmail.com')):
+        r = client.post('/api/auth/google', json={'credential': 'x' * 50})
+    assert r.status_code == 201
+    body = r.get_json()
+    assert body['user']['has_password'] is False
+    assert body['user']['avatar'].startswith('https://lh3.googleusercontent.com/')
+    # Nothing typed can ever match: password sign-in fails.
+    r = client.post('/api/auth/login', json={'email': 'newp@gmail.com', 'password': '!no-password'})
+    assert r.status_code == 401
+    # And there is no password to change.
+    tok = body['token']
+    r = client.put('/api/auth/change-password', headers={'Authorization': f'Bearer {tok}'},
+                   json={'current_password': '', 'new_password': 'Abcdef1!x', 'confirm_password': 'Abcdef1!x'})
+    assert r.status_code == 400 and r.get_json()['no_password'] is True
+
+
+def test_google_takes_over_unverified_password_account(app, client, google):
+    # Someone registered with this email but never proved they own it.
+    with app.app_context():
+        u = make_user(email='victim@gmail.com', password='Squat1!pass', verified=False)
+        uid, old_version = u.id, u.token_version
+    with mock.patch('requests.get', return_value=google_ok(email='victim@gmail.com')):
+        r = client.post('/api/auth/google', json={'credential': 'x' * 50})
+    assert r.status_code == 200 and r.get_json()['user']['id'] == uid
+    assert r.get_json()['user']['has_password'] is False
+    # The squatter's password no longer works, and their sessions are signed out.
+    assert client.post('/api/auth/login', json={'email': 'victim@gmail.com', 'password': 'Squat1!pass'}).status_code == 401
+    with app.app_context():
+        assert db.session.get(User, uid).token_version > old_version
+
+
+def test_google_links_verified_password_account_and_keeps_password(app, client, google):
+    with app.app_context():
+        u = make_user(email='keeper@gmail.com', password='Keep1!pass', verified=True)
+        uid = u.id
+    with mock.patch('requests.get', return_value=google_ok(email='keeper@gmail.com')):
+        r = client.post('/api/auth/google', json={'credential': 'x' * 50})
+    assert r.status_code == 200 and r.get_json()['user']['id'] == uid
+    assert r.get_json()['user']['has_password'] is True
+    assert client.post('/api/auth/login', json={'email': 'keeper@gmail.com', 'password': 'Keep1!pass'}).status_code == 200
+    with app.app_context():
+        assert User.query.filter_by(email='keeper@gmail.com').count() == 1
+
+
+def test_logout_revokes_this_session_only(app, client):
+    with app.app_context():
+        make_user(email='out@example.com')
+    a = login(client, 'out@example.com')
+    b = login(client, 'out@example.com')
+    assert client.get('/api/auth/me', headers=a).status_code == 200
+    assert client.post('/api/auth/logout', headers=a).status_code == 200
+    assert client.get('/api/auth/me', headers=a).status_code == 401      # copy of the token is dead
+    assert client.get('/api/auth/me', headers=b).status_code == 200      # other device still signed in

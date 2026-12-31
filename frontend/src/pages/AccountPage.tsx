@@ -5,6 +5,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { authService } from '../services/auth'
 import api from '../services/api'
 import { PasswordField } from '../components/auth/AuthFields'
+import Avatar from '../components/ui/Avatar'
 
 interface AccountNotification { id: number; title: string; message: string; is_read: boolean; created_at: string }
 
@@ -139,9 +140,7 @@ export default function AccountPage() {
           <aside className="lg:col-span-1">
             <div className="bg-white rounded-2xl border border-zinc-100 p-4">
               <div className="flex items-center gap-3 p-3 mb-3">
-                <div className="w-10 h-10 rounded-full bg-zinc-900 text-white flex items-center justify-center font-bold text-sm">
-                  {user?.name?.[0]?.toUpperCase()}
-                </div>
+                <Avatar name={user?.name} src={user?.avatar} />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1">
                     <p className="font-semibold text-sm text-zinc-900 truncate">{user?.name}</p>
@@ -165,7 +164,7 @@ export default function AccountPage() {
                 </Link>
               )}
               <nav className="space-y-1">
-                {TABS.map(({ id, label, icon: Icon }) => (
+                {TABS.filter(t => t.id !== 'password' || user?.has_password !== false).map(({ id, label, icon: Icon }) => (
                   <button key={id} onClick={() => setActiveTab(id)}
                     className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors text-left ${activeTab === id ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-50 hover:text-zinc-700'}`}>
                     <Icon size={15} />
@@ -196,7 +195,11 @@ export default function AccountPage() {
                     <input type="email" value={form.email} disabled
                       onChange={e => setForm(p => ({ ...p, email: e.target.value }))}
                       className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm bg-zinc-50 text-zinc-500 cursor-not-allowed" />
-                    <p className="text-xs text-zinc-400 mt-1">Email address cannot be changed.</p>
+                    <p className="text-xs text-zinc-400 mt-1" data-testid="email-note">
+                      {user?.has_password === false && user?.has_email
+                        ? 'You sign in with this Google account. No password needed.'
+                        : 'Email address cannot be changed.'}
+                    </p>
                   </div>
                   <div>
                     <label className="text-sm font-medium text-zinc-700 mb-1.5 block">Phone</label>

@@ -40,7 +40,13 @@ def _register_jwt_checks():
             return True
         if user is None or not user.is_active:
             return True
-        return jwt_payload.get('tv') != user.token_version
+        if jwt_payload.get('tv') != user.token_version:
+            return True
+        # This one session was signed out (POST /api/auth/logout).
+        from .models import AuthToken
+        jti = jwt_payload.get('jti')
+        return bool(jti) and AuthToken.query.filter_by(
+            purpose=AuthToken.SIGNED_OUT, token_hash=AuthToken.signed_out_hash(jti)).first() is not None
 
     @jwt.revoked_token_loader
     def _revoked_response(_jwt_header, _jwt_payload):

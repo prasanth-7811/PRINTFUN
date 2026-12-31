@@ -131,7 +131,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = () => {
-    authService.logout().catch(() => {})
+    authService.logout(token ?? localStorage.getItem('token')).catch(() => {})
+    // Stop Google signing this browser straight back in.
+    ;(window as any).google?.accounts?.id?.disableAutoSelect?.()
     persist(null, null)
   }
 

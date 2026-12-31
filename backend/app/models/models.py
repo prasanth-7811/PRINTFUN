@@ -50,8 +50,21 @@ class User(TimestampMixin, db.Model):
         # Invalidate all previously issued tokens.
         self.token_version = (self.token_version or 0) + 1
 
+    # Stored instead of a hash for accounts that sign in with Google or a mobile
+    # code only: no password can ever match it.
+    NO_PASSWORD = '!no-password'
+
+    @property
+    def has_password(self) -> bool:
+        return bool(self.password_hash) and not self.password_hash.startswith('!')
+
+    def clear_password(self):
+        """Make the account passwordless (Google / mobile code) and sign out other sessions."""
+        self.password_hash = self.NO_PASSWORD
+        self.token_version = (self.token_version or 0) + 1
+
     def check_password(self, password: str) -> bool:
-        if not self.password_hash:
+        if not self.has_password:
             return False
         try:
             return bcrypt.checkpw(password.encode('utf-8'),
@@ -73,7 +86,7 @@ class User(TimestampMixin, db.Model):
 
     def to_dict(self):
         return {'id': self.id, 'name': self.name, 'email': self.email if self.has_email else None,
-                'has_email': self.has_email,
+                'has_email': self.has_email, 'has_password': self.has_password,
                 'phone': self.phone, 'role': self.role, 'avatar': self.avatar,
                 'email_verified': self.email_verified,
                 'phone_verified': self.phone_verified,
@@ -502,6 +515,15 @@ class AuthToken(db.Model):
     short-lived numeric code plus its own attempt counter.
     """
     __tablename__ = 'auth_tokens'
+    # Rows with this purpose record a signed-out session (hash of the JWT id),
+    # kept until that JWT would have expired anyway.
+    SIGNED_OUT = 'signed_out'
+
+    @staticmethod
+    def signed_out_hash(jti: str) -> str:
+        import hashlib
+        return hashlib.sha256(f'jwt:{jti}'.encode()).hexdigest()
+
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True, index=True)
     purpose = db.Column(db.String(20), nullable=False, index=True)  # verify_email | reset_password | verify_email_otp

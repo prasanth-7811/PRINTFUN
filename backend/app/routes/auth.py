@@ -454,11 +454,21 @@ def verify_login_otp():
 @auth_bp.route('/logout', methods=['POST'])
 @jwt_required()
 def logout():
-    """Stateless logout — the client discards the token.
+    """Sign out this session: its token stops working at once, even if a copy was kept.
 
-    ``/logout-everywhere`` is the stateful alternative that invalidates all
-    existing sessions for the account.
+    ``/logout-everywhere`` signs out every session for the account.
     """
+    claims = get_jwt()
+    jti, exp = claims.get('jti'), claims.get('exp')
+    if jti:
+        expires = datetime.utcfromtimestamp(exp) if exp else datetime.utcnow() + timedelta(days=30)
+        try:
+            db.session.add(AuthToken(user_id=int(claims['sub']) if str(claims.get('sub', '')).isdigit() else None,
+                                     purpose=AuthToken.SIGNED_OUT, token_hash=AuthToken.signed_out_hash(jti),
+                                     expires_at=expires))
+            db.session.commit()
+        except Exception:          # already recorded (double sign-out)
+            db.session.rollback()
     return jsonify({'message': 'Logged out successfully'})
 
 
@@ -510,6 +520,9 @@ def change_password():
         return jsonify({'message': 'Session is no longer valid.'}), 401
 
     data = request.get_json(silent=True) or {}
+    if not user.has_password:
+        return jsonify({'message': 'You sign in with Google, so there is no password to change.',
+                        'no_password': True}), 400
     if not user.check_password(data.get('current_password') or ''):
         return jsonify({'message': 'Your current password is incorrect.'}), 400
 
@@ -652,13 +665,18 @@ def google_sign_in():
             return jsonify({'message': 'Admin accounts sign in on the admin login page.'}), 403
         if not user.is_active:
             return jsonify({'message': 'Your account has been disabled. Contact support.'}), 403
+        if not user.email_verified and user.has_password:
+            # The email was never proven, so whoever set this password may not own
+            # it. Google has now proven the owner: the old password stops working.
+            user.clear_password()
         user.email_verified = True
-        if not user.avatar and g.get('picture'):
+        if g.get('picture') and (not user.avatar or 'googleusercontent.com' in user.avatar):
             user.avatar = g['picture'][:500]
+        if not user.name and g.get('name'):
+            user.name = g['name'][:120]
         return _signed_in(user, provider='google')
-    import secrets
     user = User(name=(g['name'] or g['email'].split('@')[0])[:120], email=g['email'],
-                password_hash=User.hash_password(secrets.token_urlsafe(32)),
+                password_hash=User.NO_PASSWORD,
                 role='customer', email_verified=True,
                 avatar=(g.get('picture') or None) and g['picture'][:500])
     db.session.add(user)
@@ -767,10 +785,9 @@ def phone_verify_code():
     name = (data.get('name') or '').strip()
     if len(name) < 2:
         return jsonify({'message': 'Welcome! Enter your name to create your account.', 'needs_name': True}), 422
-    import secrets
     token.used_at = now
     user = User(name=name[:120], email=f'{mobile}@{PHONE_EMAIL_DOMAIN}', phone=mobile,
-                password_hash=User.hash_password(secrets.token_urlsafe(32)),
+                password_hash=User.NO_PASSWORD,
                 role='customer', email_verified=False, phone_verified=True)
     db.session.add(user)
     db.session.flush()

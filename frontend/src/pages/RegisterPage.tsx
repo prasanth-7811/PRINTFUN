@@ -1,9 +1,11 @@
 import { useCallback, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { AuthLayout, FormField, PasswordField, PasswordStrength, SubmitButton } from '../components/auth/AuthFields'
 import type { AuthErrorResponse } from '../services/auth'
 import SocialSignIn from '../components/auth/SocialSignIn'
+import GoogleFirst, { AuthOptionsLoading } from '../components/auth/GoogleFirst'
+import { useAuthOptions } from '../hooks/useAuthOptions'
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -14,7 +16,11 @@ export default function RegisterPage() {
   const [serverError, setServerError] = useState('')
   const { register, loading } = useAuth()
   const navigate = useNavigate()
-  const onSocialDone = useCallback(() => navigate('/?loggedin=1'), [navigate])
+  const [searchParams] = useSearchParams()
+  const redirect = searchParams.get('redirect') || '/'
+  const onSocialDone = useCallback(() => navigate(redirect + (redirect === '/' ? '?loggedin=1' : '')), [navigate, redirect])
+  const { loading: optionsLoading, google } = useAuthOptions()
+  const loginLink = `/login${redirect !== '/' ? `?redirect=${encodeURIComponent(redirect)}` : ''}`
 
   const set = (k: keyof typeof form) => (v: string) => {
     setForm((f) => ({ ...f, [k]: v }))
@@ -55,6 +61,28 @@ export default function RegisterPage() {
     }
   }
 
+  if (optionsLoading) {
+    return <AuthLayout title="Create your account" subtitle="Join PRINTHEAVEN and start designing"><AuthOptionsLoading /></AuthLayout>
+  }
+
+  // Google on: no passwords. One tap creates the account (or signs in an existing one).
+  if (google) {
+    return (
+      <AuthLayout
+        title="Create your account"
+        subtitle="Join PRINTHEAVEN in one tap, no password needed"
+        footer={
+          <p className="text-sm text-zinc-500">
+            Already have an account?{' '}
+            <Link to={loginLink} className="text-black font-semibold hover:underline">Sign in</Link>
+          </p>
+        }
+      >
+        <GoogleFirst mode="register" onDone={onSocialDone} />
+      </AuthLayout>
+    )
+  }
+
   return (
     <AuthLayout
       title="Create Your Account"
@@ -62,7 +90,7 @@ export default function RegisterPage() {
       footer={
         <p className="text-sm text-zinc-500">
           Already have an account?{' '}
-          <Link to="/login" className="text-black font-semibold hover:underline">
+          <Link to={loginLink} className="text-black font-semibold hover:underline">
             Sign in
           </Link>
         </p>
