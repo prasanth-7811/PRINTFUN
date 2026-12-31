@@ -280,7 +280,7 @@ export default function SocialSignIn({ mode, onDone, divider = true }: {
       </div>
 
       <p className="text-xs text-zinc-500 mt-3 text-center">
-        By continuing with Google or your mobile number you agree to our{' '}
+        By continuing with {[options.google_client_id && 'Google', options.phone_otp && 'your mobile number'].filter(Boolean).join(' or ')} you agree to our{' '}
         <Link to="/terms" className="underline hover:text-black">Terms</Link> and{' '}
         <Link to="/privacy" className="underline hover:text-black">Privacy Policy</Link>.
       </p>
