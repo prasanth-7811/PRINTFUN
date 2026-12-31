@@ -203,6 +203,11 @@ def quote_cart(user_id, coupon_code=None):
     ``errors`` for lines that can no longer be bought.
     """
     items = CartItem.query.filter_by(user_id=user_id).order_by(CartItem.id).all()
+    return quote_items(items, coupon_code)
+
+
+def quote_items(items, coupon_code=None):
+    """Price a list of cart items (saved rows, or unsaved ones from a browser cart)."""
     charges = print_charges()
     lines, errors = [], []
     subtotal = courier = Decimal('0')
@@ -212,7 +217,8 @@ def quote_cart(user_id, coupon_code=None):
             sizes = clean_sizes(item.sizes or {}, product, variant)
             priced = price_line(product, variant, unit, sizes, item.print_option_id, charges)
         except PricingError as exc:
-            errors.append({'cart_item_id': item.id, 'message': str(exc)})
+            errors.append({'cart_item_id': item.id, 'key': getattr(item, 'guest_key', None),
+                           'message': str(exc)})
             continue
         subtotal += priced['goods_total']
         courier += priced['courier']
@@ -244,6 +250,7 @@ def quote_to_json(quote):
     return {
         'lines': [{
             'cart_item_id': l['cart_item'].id,
+            'key': getattr(l['cart_item'], 'guest_key', None),
             'product_id': l['product'].id,
             'product_name': l['product'].name,
             'variant_id': l['variant'].id if l['variant'] is not None else None,

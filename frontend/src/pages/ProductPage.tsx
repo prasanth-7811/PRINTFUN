@@ -6,10 +6,12 @@ import { StarRating } from '../components/ui/index'
 import { CURRENCY, BRAND, PLACEHOLDER_IMAGE } from '../config/brand'
 import { productService } from '../services/products'
 import { useCart } from '../contexts/CartContext'
-import { useAuth } from '../contexts/AuthContext'
 import type { Product, ProductVariant, Audience } from '../types'
 import ReviewsList from '../components/reviews/ReviewsList'
 import SmartImg from '../components/ui/SmartImg'
+import SizeGuide from '../components/shop/SizeGuide'
+import { applyMeta } from '../components/layout/RouteMeta'
+import { NOT_FOUND_META, productDescription } from '../config/seo'
 
 export default function ProductPage() {
   const { id } = useParams()
@@ -21,7 +23,6 @@ export default function ProductPage() {
 
   const navigate = useNavigate()
   const { addItem } = useCart()
-  const { isAuthenticated } = useAuth()
 
   const [activeImage, setActiveImage] = useState(0)
   const [audience, setAudience] = useState<Audience>('adults')
@@ -31,6 +32,12 @@ export default function ProductPage() {
   const [cartError, setCartError] = useState('')
   const [wishlisted, setWishlisted] = useState(false)
   const [adding, setAdding] = useState(false)
+
+  // Title and description for this product (search results and link previews).
+  useEffect(() => {
+    if (product) applyMeta({ title: `${product.name} | Custom Printed | PRINTHEAVEN`, description: productDescription(product) }, `/product/${product.id}`)
+    else if (!isLoading) applyMeta(NOT_FOUND_META, `/product/${id}`)
+  }, [product, isLoading, id])
 
   // Reset selection whenever the product or audience changes.
   useEffect(() => {
@@ -89,7 +96,6 @@ export default function ProductPage() {
   // price. "Customize" (above) is the design-first path; this is the quick add.
   const handleAddToCart = async () => {
     if (!variant || unconfigured || comingSoon || totalQty === 0) return
-    if (!isAuthenticated) { navigate(`/login?redirect=/product/${product.id}`); return }
     const hex = variantColourObjects.find(c => c.name === selectedColour)?.hex || ''
     setAdding(true)
     setCartError('')
@@ -100,10 +106,10 @@ export default function ProductPage() {
         colour: selectedColour,
         colour_hex: hex,
         sizes: sizeQty,
-      })
+      }, { id: product.id, name: product.name, images: product.images, type: product.type })
       navigate('/cart')
     } catch (err: any) {
-      setCartError(err?.response?.data?.message || 'Could not add to cart. Please try again.')
+      setCartError(err?.response?.data?.message || err?.message || 'Could not add to cart. Please try again.')
       setAdding(false)
     }
   }
@@ -149,10 +155,13 @@ export default function ProductPage() {
               </button>
             </div>
 
-            <div className="flex items-center gap-3 mb-5">
-              <StarRating rating={product.rating} />
-              <span className="text-sm text-zinc-500">{product.rating} ({product.review_count} reviews)</span>
-            </div>
+            {/* Stars only once there is a real review. */}
+            {product.review_count > 0 && (
+              <div className="flex items-center gap-3 mb-5">
+                <StarRating rating={product.rating} />
+                <span className="text-sm text-zinc-500">{product.rating} ({product.review_count} review{product.review_count === 1 ? '' : 's'})</span>
+              </div>
+            )}
 
             <div className="text-3xl font-black text-zinc-900 mb-2">
               {unconfigured || comingSoon
@@ -207,7 +216,7 @@ export default function ProductPage() {
               </div>
               <div className="bg-zinc-50 rounded-xl p-3">
                 <p className="text-zinc-400 text-xs mb-1">Fit</p>
-                <p className="font-medium text-zinc-800">{product.fit || 'Regular Fit'}</p>
+                <p className="font-medium text-zinc-800">{product.fit && !(product.type === 'Oversized' && product.fit === 'Regular Fit') ? product.fit : product.type === 'Oversized' ? 'Oversized, drop-shoulder fit' : 'Regular Fit'}</p>
               </div>
             </div>
 
@@ -249,7 +258,10 @@ export default function ProductPage() {
 
                 {/* Sizes + Qty */}
                 <div className="mb-8">
-                  <p className="text-sm font-semibold text-zinc-900 mb-3">Select Sizes & Quantities</p>
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="text-sm font-semibold text-zinc-900">Select Sizes & Quantities</p>
+                    <SizeGuide productType={product.type} audience={variant?.audience} productName={product.name} />
+                  </div>
                   <div className="space-y-2">
                     {variantSizes.map(size => {
                       const qty = sizeQty[size] || 0

@@ -13,7 +13,7 @@ def sent(monkeypatch):
     monkeypatch.setattr('app.utils.whatsapp.send_customer',
                         lambda phone, body, key, params: out['wa_customer'].append(body) or 'test')
     monkeypatch.setattr('app.utils.whatsapp.send_admin',
-                        lambda body, key='ADMIN_ALERT', params=None: out['wa_admin'].append(body) or ['test'])
+                        lambda body, key='ADMIN_ALERT', params=None, short=None: out['wa_admin'].append(body) or ['test'])
     return out
 
 

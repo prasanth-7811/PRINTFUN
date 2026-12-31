@@ -366,7 +366,35 @@ MONEY_SETTINGS = ('delivery_base', 'delivery_kids_round_neck', 'print_charge_log
                   'print_charge_front_logo_back', 'print_charge_full_front_back')
 TEXT_SETTINGS = ('store_name', 'store_email', 'store_phone', 'store_address', 'whatsapp_number',
                  'support_email', 'support_phone', 'instagram_url', 'facebook_url', 'youtube_url',
-                 'upi_id', 'upi_payee_name', 'upi_enabled')
+                 'upi_id', 'upi_payee_name', 'upi_enabled', 'size_chart')
+
+SIZE_CHART_AUDIENCES = ('adults', 'kids')
+
+
+def _clean_size_chart(text):
+    """One size per line: product type, adults/kids, size, chest width cm, length cm.
+
+    Example: ``Round Neck, Adults, M, 52, 71``. Returns (clean_text, error).
+    """
+    out = []
+    for n, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.split(',')]
+        if len(parts) != 5:
+            return None, f'Size chart line {n}: use "Product type, Adults or Kids, Size, Chest cm, Length cm".'
+        ptype, audience, size, chest, length = parts
+        if audience.lower() not in SIZE_CHART_AUDIENCES:
+            return None, f'Size chart line {n}: the second value must be Adults or Kids.'
+        try:
+            chest_v, length_v = float(chest), float(length)
+        except ValueError:
+            return None, f'Size chart line {n}: chest and length must be numbers in cm.'
+        if not (10 <= chest_v <= 150 and 10 <= length_v <= 150) or not ptype or not size:
+            return None, f'Size chart line {n}: check the product type, size and measurements.'
+        out.append(f'{ptype}, {audience.capitalize()}, {size}, {chest_v:g}, {length_v:g}')
+    return '\n'.join(out), None
 
 
 @admin_bp.route('/settings', methods=['PUT'])
@@ -389,7 +417,11 @@ def update_settings():
                 return jsonify({'message': 'GST percent must be between 0 and 28.'}), 400
             rows[key] = (('%g' % num), 'float' if key == 'gst_percent' or num % 1 else 'int')
         else:
-            text = str(value or '').strip()[:500]
+            text = str(value or '').strip()[:6000 if key == 'size_chart' else 500]
+            if key == 'size_chart':
+                text, error = _clean_size_chart(text)
+                if error:
+                    return jsonify({'message': error}), 400
             if key.endswith('_url') and text and not text.startswith('https://'):
                 return jsonify({'message': f'{key} must start with https://'}), 400
             if key == 'upi_id' and text:

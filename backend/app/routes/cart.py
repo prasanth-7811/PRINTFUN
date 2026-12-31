@@ -1,11 +1,12 @@
 import json
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from ..extensions import db
+from ..extensions import db, limiter
 from ..models import CartItem
 from ..utils.images import clean_image_ref, ImageRefError
 from ..services.pricing import (PricingError, resolve_purchasable, clean_sizes, clean_colour,
-                                price_line, quote_cart, quote_to_json, DEFAULT_PRINT_CHARGES)
+                                price_line, quote_cart, quote_items, quote_to_json,
+                                DEFAULT_PRINT_CHARGES)
 
 cart_bp = Blueprint('cart', __name__)
 
@@ -92,6 +93,42 @@ def get_quote():
     data = request.get_json(silent=True) or {}
     code = data.get('coupon_code') or request.args.get('coupon_code')
     return jsonify(quote_to_json(quote_cart(user_id, code)))
+
+
+MAX_GUEST_LINES = 30
+
+
+def _int_or_none(value):
+    try:
+        return int(value) if value not in (None, '') else None
+    except (TypeError, ValueError):
+        return None
+
+
+@cart_bp.route('/guest-quote', methods=['POST'])
+@limiter.limit('60 per minute')
+def guest_quote():
+    """Price a cart kept in the visitor's browser (not signed in yet).
+
+    Only product, variant, colour, sizes and print option are needed to price a
+    line; artwork stays in the browser until the cart is saved after sign-in.
+    Nothing is stored.
+    """
+    data = request.get_json(silent=True) or {}
+    lines = data.get('lines')
+    if not isinstance(lines, list) or len(lines) > MAX_GUEST_LINES:
+        return jsonify({'message': f'Send up to {MAX_GUEST_LINES} cart lines.'}), 400
+    items = []
+    for raw in lines:
+        raw = raw if isinstance(raw, dict) else {}
+        option = raw.get('print_option_id') or 'none'
+        item = CartItem(product_id=_int_or_none(raw.get('product_id')),
+                        variant_id=_int_or_none(raw.get('variant_id')),
+                        colour=str(raw.get('colour') or ''), sizes=raw.get('sizes') or {},
+                        print_option_id=option if option in DEFAULT_PRINT_CHARGES else 'none')
+        item.guest_key = str(raw.get('key') or '')[:40]
+        items.append(item)
+    return jsonify(quote_to_json(quote_items(items, data.get('coupon_code'))))
 
 
 @cart_bp.route('', methods=['POST'])

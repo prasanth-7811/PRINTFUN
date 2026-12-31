@@ -47,7 +47,7 @@ function Field({ id, label, required, hint, children }: { id: string; label: str
 }
 
 export default function CheckoutPage() {
-  const { items, refresh } = useCart()
+  const { items, refresh, syncing } = useCart()
   const { user } = useAuth()
   const navigate = useNavigate()
   const [step, setStep] = useState<'address' | 'payment'>('address')
@@ -135,6 +135,10 @@ export default function CheckoutPage() {
     } finally {
       setLoading(false)
     }
+  }
+
+  if (items.length === 0 && syncing) {
+    return <div className="min-h-screen bg-zinc-50 flex items-center justify-center text-sm text-zinc-500">Loading your cart...</div>
   }
 
   if (items.length === 0 && !loading) {

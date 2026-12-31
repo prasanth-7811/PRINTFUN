@@ -9,7 +9,6 @@ const navLinks = [
   { label: 'Home', to: '/' },
   { label: 'Shop', to: '/shop' },
   { label: 'Design Studio', to: '/design-studio' },
-  { label: 'Design Library', to: '/design-library' },
   { label: 'About', to: '/about' },
   { label: 'Contact', to: '/contact' },
 ]

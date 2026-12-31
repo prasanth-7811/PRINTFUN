@@ -4,13 +4,12 @@ import { Link } from 'react-router-dom'
 /** Shown for any address that doesn't exist (instead of silently jumping to the home page). */
 export default function NotFoundPage() {
   useEffect(() => {
-    const prev = document.title
-    document.title = 'Page not found — PRINTHEAVEN'
-    // Tell search engines not to index this soft-404.
+    // The title comes from RouteMeta. Tell search engines not to index this page
+    // (the server also answers unknown addresses with status 404).
     const meta = document.createElement('meta')
     meta.name = 'robots'; meta.content = 'noindex'
     document.head.appendChild(meta)
-    return () => { document.title = prev; meta.remove() }
+    return () => { meta.remove() }
   }, [])
   return (
     <div className="min-h-[60vh] flex items-center justify-center px-4 py-16 bg-zinc-50">

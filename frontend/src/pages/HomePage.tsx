@@ -9,19 +9,30 @@ import type { Product } from '../types'
 import ReviewsList from '../components/reviews/ReviewsList'
 import { useState } from 'react'
 import SmartImg from '../components/ui/SmartImg'
+import { useStoreSettings, printCharge, courierCharge } from '../hooks/useStoreSettings'
 
 const FAQ_ITEMS = [
   { question: 'Can I upload my own design?', answer: 'Yes! You can upload PNG, JPG, or JPEG files up to 20MB. We recommend high-resolution files (300 DPI or above) for the best print quality.' },
   { question: 'What file formats are supported?', answer: 'We support PNG, JPG, and JPEG formats. PNG is recommended for designs with transparent backgrounds.' },
   { question: 'Can I print different designs on front and back?', answer: 'Absolutely. Our Design Studio lets you customize the front and back independently with different designs, sizes, and positions.' },
   { question: 'Can I choose different sizes in one order?', answer: 'Yes! You can add multiple size-quantity combinations in a single order. For example: M×2, L×3, XL×1 — all in one checkout.' },
-  { question: 'How is printing price calculated?', answer: 'Printing charges depend on the option you choose: Logo Only (₹70), Front Print (₹100), Back Print (₹100), Front Logo + Back Print (₹150), or Full Front + Full Back (₹200). These are added to the base product price.' },
+  { question: 'How is printing price calculated?', answer: 'PRINT_PRICES' },
   { question: 'How is delivery calculated?', answer: 'Kids Round Neck T-Shirts have a fixed courier charge of ₹80. For all other products, courier charges are set by the store and shown at checkout. There is no free delivery threshold — courier is always charged.' },
   { question: 'Can I change my design after ordering?', answer: 'Design changes are not possible after the design has been approved for printing. You can request changes during the design review stage.' },
-  { question: 'How long does production take?', answer: 'Production typically takes 3–5 business days after design approval. Delivery takes an additional 2–4 business days depending on your location.' },
+  { question: 'How long does production take?', answer: 'Production typically takes 3–5 business days after design approval. After dispatch, delivery usually takes 5–7 business days depending on your location.' },
   { question: 'Can I track my order?', answer: 'Yes! Once your order is shipped, you will receive a tracking ID and courier details. You can track your order in real-time from your account.' },
   { question: 'What is your cancellation policy?', answer: 'Because all products at PRINTHEAVEN are custom printed to your specific design, artwork, and sizing, all sales are final once production has commenced.' },
 ]
+
+/** Printing charges as set in Admin → Settings (the same numbers the cart uses). */
+function printPriceAnswer(settings: Record<string, unknown> | undefined) {
+  const opts: [string, string][] = [['logo_only', 'Logo Only'], ['front_print', 'Front Print'], ['back_print', 'Back Print'],
+    ['front_logo_back', 'Front Logo + Back Print'], ['full_front_back', 'Full Front + Full Back']]
+  const parts = opts.map(([id, label]) => { const c = printCharge(settings, id); return c === null ? null : `${label} (${CURRENCY}${c})` }).filter(Boolean)
+  return parts.length
+    ? `Printing charges depend on the option you choose: ${parts.join(', ')}. They are added to the garment price for each piece.`
+    : 'Printing charges depend on the print option you choose and are shown in the Design Studio before you add to cart.'
+}
 
 function ProductCard({ product }: { product: Product }) {
   return (
@@ -40,10 +51,12 @@ function ProductCard({ product }: { product: Product }) {
       <div className="p-4">
         <p className="text-xs text-zinc-400 mb-1">{product.type}</p>
         <h3 className="font-semibold text-zinc-900 text-sm mb-2">{product.name}</h3>
-        <div className="flex items-center gap-2 mb-3">
-          <StarRating rating={product.rating} size={12} />
-          <span className="text-xs text-zinc-400">({product.review_count})</span>
-        </div>
+        {product.review_count > 0 && (
+          <div className="flex items-center gap-2 mb-3">
+            <StarRating rating={product.rating} size={12} />
+            <span className="text-xs text-zinc-400">({product.review_count})</span>
+          </div>
+        )}
         <div className="flex items-center justify-between">
           <span className="font-bold text-zinc-900">{CURRENCY}{product.base_price}</span>
           <div className="flex gap-1">
@@ -67,6 +80,17 @@ export default function HomePage() {
     queryKey: ['featured-products'],
     queryFn: productService.getFeatured,
   })
+  // Sample price: the same product price and print charge the studio and cart use.
+  const { data: catalogue } = useQuery({
+    queryKey: ['studio-catalogue'],
+    queryFn: () => productService.getProducts({ per_page: 50 }),
+  })
+  const { data: settings } = useStoreSettings()
+  const roundNeck = catalogue?.items.find(p => p.type === 'Round Neck')
+  const roundNeckAdult = roundNeck?.variants?.find(v => v.audience === 'adults' && v.configured && v.is_active)
+  const frontPrint = printCharge(settings, 'front_print')
+  const samplePrice = roundNeckAdult && frontPrint !== null ? Number(roundNeckAdult.price) + frontPrint : null
+  const sampleCourier = courierCharge(settings, false)
   return (
     <div className="bg-white">
       {toast && <Toast message={toast} type="success" onClose={() => setToast('')} />}
@@ -157,7 +181,7 @@ export default function HomePage() {
               </h2>
               <ul className="space-y-3 mb-10">
                 {[
-                  'Upload your own artwork or choose from our library',
+                  'Upload your own artwork or add your own text',
                   'Customize front and back independently',
                   'Resize, rotate, and position with precision',
                   'Enter exact print dimensions in centimeters',
@@ -180,11 +204,14 @@ export default function HomePage() {
               <div className="aspect-square max-w-md mx-auto rounded-3xl overflow-hidden bg-zinc-800">
                 <img src="https://images.unsplash.com/photo-1503341504253-dff4815485f1?w=600&q=80" alt="Design Studio" className="w-full h-full object-cover opacity-80" />
               </div>
-              <div className="absolute -bottom-4 -left-4 bg-white rounded-2xl p-4 shadow-xl">
-                <p className="text-xs text-zinc-400 mb-1">Live Price</p>
-                <p className="text-2xl font-black text-zinc-900">{CURRENCY}699</p>
-                <p className="text-xs text-green-600 font-medium">Round Neck + Front Print</p>
-              </div>
+              {samplePrice !== null && (
+                <div className="absolute -bottom-4 -left-4 bg-white rounded-2xl p-4 shadow-xl" data-testid="sample-price">
+                  <p className="text-xs text-zinc-400 mb-1">Live Price</p>
+                  <p className="text-2xl font-black text-zinc-900">{CURRENCY}{samplePrice}</p>
+                  <p className="text-xs text-green-600 font-medium">Round Neck + Front Print</p>
+                  {sampleCourier !== null && <p className="text-[11px] text-zinc-400">+ {CURRENCY}{sampleCourier} courier</p>}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -201,7 +228,7 @@ export default function HomePage() {
             {[
               { step: '01', title: 'Choose Your T-Shirt', desc: 'Pick from our range of premium styles and fits.' },
               { step: '02', title: 'Choose Colour & Size', desc: 'Select your preferred colour and add multiple sizes.' },
-              { step: '03', title: 'Upload or Select Design', desc: 'Upload your artwork or pick from our design library.' },
+              { step: '03', title: 'Upload Your Design', desc: 'Upload your artwork or add your own text.' },
               { step: '04', title: 'Customize Your Print', desc: 'Position, resize, and perfect your design on front and back.' },
               { step: '05', title: 'Order & Track', desc: 'Checkout securely and track your order every step of the way.' },
             ].map(({ step, title, desc }) => (
@@ -233,7 +260,7 @@ export default function HomePage() {
             <h2 className="text-3xl sm:text-4xl font-black text-zinc-900">Frequently Asked Questions</h2>
           </div>
           <div className="bg-white rounded-2xl border border-zinc-100 px-6">
-            <Accordion items={FAQ_ITEMS} />
+            <Accordion items={FAQ_ITEMS.map(f => f.answer === 'PRINT_PRICES' ? { ...f, answer: printPriceAnswer(settings) } : f)} />
           </div>
         </div>
       </section>

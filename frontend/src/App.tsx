@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { CartProvider } from './contexts/CartContext'
 import MainLayout from './layouts/MainLayout'
 import ScrollToTop from './components/layout/ScrollToTop'
+import RouteMeta from './components/layout/RouteMeta'
 import NotFoundPage from './pages/NotFoundPage'
 import HomePage from './pages/HomePage'
 import ShopPage from './pages/ShopPage'
@@ -73,6 +74,7 @@ export default function App() {
         <CartProvider>
       <BrowserRouter>
         <ScrollToTop />
+        <RouteMeta />
         <Suspense fallback={<PageLoader />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />

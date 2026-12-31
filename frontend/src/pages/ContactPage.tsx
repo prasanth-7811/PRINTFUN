@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { Info, MessageCircle, MapPin } from 'lucide-react'
 import { ContactSection } from '../components/studio/ContactSection'
 import { BRAND } from '../config/brand'
+import StoreAddress from '../components/layout/StoreAddress'
 
 export default function ContactPage() {
   return (
@@ -19,7 +20,7 @@ export default function ContactPage() {
             Questions about custom orders, bulk pricing, or your design? Our team is here to help.
           </p>
           <p className="inline-flex items-center gap-2 text-zinc-500 text-sm mb-9">
-            <MapPin size={15} /> {BRAND.address}
+            <MapPin size={15} /> <StoreAddress />
           </p>
 
           {/* About + Contact buttons */}

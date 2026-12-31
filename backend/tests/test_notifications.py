@@ -16,7 +16,7 @@ def sent(monkeypatch):
     monkeypatch.setattr('app.utils.whatsapp.send_customer',
                         lambda phone, body, key, params: out['wa_customer'].append((phone, body, key, params)) or 'test')
     monkeypatch.setattr('app.utils.whatsapp.send_admin',
-                        lambda body, key='ADMIN_ALERT', params=None: out['wa_admin'].append((body, key, params)) or ['test'])
+                        lambda body, key='ADMIN_ALERT', params=None, short=None: out['wa_admin'].append((body, key, params)) or ['test'])
     monkeypatch.setenv('ADMIN_NOTIFY_EMAIL', 'owner@example.com, staff@example.com')
     return out
 

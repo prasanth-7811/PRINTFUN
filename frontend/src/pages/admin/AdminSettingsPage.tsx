@@ -32,7 +32,7 @@ const STORE_FIELDS = [
   { key: 'youtube_url', label: 'YouTube URL', type: 'url' },
 ]
 const EDITABLE = [...PRINT_FIELDS.map(f => f.key), 'delivery_base', 'delivery_kids_round_neck', 'gst_percent',
-  ...STORE_FIELDS.map(f => f.key), 'upi_id', 'upi_payee_name', 'upi_enabled']
+  ...STORE_FIELDS.map(f => f.key), 'upi_id', 'upi_payee_name', 'upi_enabled', 'size_chart']
 
 interface Integrations {
   payments: { enabled: boolean; mode: 'test' | 'live' | null; webhook_configured: boolean }
@@ -236,6 +236,16 @@ export default function AdminSettingsPage() {
                   className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-black" />
               </div>
             ))}
+            <div className="sm:col-span-2">
+              <label htmlFor="size_chart" className="text-sm font-medium text-zinc-700 mb-1.5 block">Size chart</label>
+              <textarea id="size_chart" rows={8} value={form.size_chart ?? ''} onChange={e => set('size_chart', e.target.value)}
+                placeholder={'Round Neck, Adults, M, 52, 71\nRound Neck, Kids, 8-9Y, 38, 50'}
+                className="w-full px-4 py-2.5 border border-zinc-200 rounded-xl text-sm font-mono focus:outline-none focus:ring-2 focus:ring-black" />
+              <p className="text-xs text-zinc-500 mt-1">
+                One size per line: product type (Round Neck, Polo, Oversized or Hoodies), Adults or Kids, size, chest width in cm (measured flat, armpit to armpit), length in cm (shoulder to hem).
+                Customers see it as the Size guide on product pages and in the Design Studio.
+              </p>
+            </div>
           </div>
         )}
 

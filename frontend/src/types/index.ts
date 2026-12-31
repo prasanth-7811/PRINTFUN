@@ -191,6 +191,8 @@ export interface Order {
 }
 
 export interface QuoteLine {
+  /** browser-cart line key (visitor not signed in) */
+  key?: string | null
   cart_item_id: number
   product_id: number
   product_name: string
@@ -210,7 +212,7 @@ export interface QuoteLine {
 /** Authoritative price breakdown computed by the server. */
 export interface CartQuote {
   lines: QuoteLine[]
-  errors: { cart_item_id: number; message: string }[]
+  errors: { cart_item_id: number | null; key?: string | null; message: string }[]
   subtotal: number
   courier: number
   discount: number

@@ -17,7 +17,7 @@ function hasLayers(json?: string | null) {
 }
 
 export default function CartPage() {
-  const { items, removeItem, count } = useCart()
+  const { items, removeItem, count, syncing } = useCart()
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
   const [coupon, setCoupon] = useState(getSavedCoupon())
@@ -32,7 +32,8 @@ export default function CartPage() {
     setApplying(true)
     setCouponError('')
     try {
-      await api.post('/coupons/validate', { code })
+      // Signed-in customers get an instant check; for visitors the price quote reports any problem.
+      if (isAuthenticated) await api.post('/coupons/validate', { code })
       setAppliedCoupon(code)
       saveCoupon(code)
     } catch (err: any) {
@@ -44,6 +45,10 @@ export default function CartPage() {
 
   const removeCoupon = () => {
     setAppliedCoupon(''); setCoupon(''); setCouponError(''); saveCoupon('')
+  }
+
+  if (count === 0 && syncing) {
+    return <div className="min-h-screen bg-zinc-50 flex items-center justify-center text-sm text-zinc-500">Loading your cart...</div>
   }
 
   if (count === 0) {
@@ -153,18 +158,19 @@ export default function CartPage() {
             {/* Order Summary */}
             <div className="bg-white rounded-2xl border border-zinc-100 p-5">
               <h3 className="font-semibold text-sm text-zinc-900 mb-4">Order Summary</h3>
-              {isAuthenticated ? (
-                <PriceSummary quote={quote ?? null} loading={isFetching}
-                  error={quoteError ? 'Could not calculate the price. Please refresh the page.' : null} />
-              ) : (
-                <p className="text-sm text-zinc-500">Sign in to see your final price.</p>
-              )}
+              <PriceSummary quote={quote ?? null} loading={isFetching}
+                error={quoteError ? 'Could not calculate the price. Please refresh the page.' : null} />
               <button
                 onClick={() => isAuthenticated ? navigate('/checkout') : navigate('/login?redirect=/checkout')}
                 disabled={!!quote?.errors.length}
                 className="w-full mt-5 bg-black text-white py-3.5 rounded-xl font-semibold text-sm hover:bg-zinc-800 transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
                 Proceed to Checkout <ArrowRight size={14} />
               </button>
+              {!isAuthenticated && (
+                <p className="text-xs text-zinc-500 mt-3 text-center" data-testid="guest-cart-note">
+                  Your cart is saved on this device. You'll sign in or create an account at checkout, and nothing in your cart is lost.
+                </p>
+              )}
               <Link to="/shop" className="block text-center text-xs text-zinc-400 hover:text-zinc-700 mt-3">Continue Shopping</Link>
             </div>
           </div>

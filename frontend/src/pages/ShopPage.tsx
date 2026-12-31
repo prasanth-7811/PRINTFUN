@@ -20,6 +20,13 @@ export default function ShopPage() {
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [search, setSearch] = useState(searchParams.get('search') || '')
   const [selectedTypes, setSelectedTypes] = useState<string[]>([])
+  // Footer links: /shop?category=tshirts or hoodies.
+  const category = searchParams.get('category')
+  useEffect(() => {
+    if (category === 'tshirts') setSelectedTypes(['Round Neck', 'Polo', 'Oversized'])
+    else if (category === 'hoodies') setSelectedTypes(['Hoodies'])
+    else setSelectedTypes([])
+  }, [category])
   const [selectedAudience, setSelectedAudience] = useState<Audience | ''>('')
   const [selectedColours, setSelectedColours] = useState<string[]>([])
   const [selectedGsm, setSelectedGsm] = useState<number[]>([])
@@ -253,10 +260,12 @@ export default function ShopPage() {
                         <span className="text-xs font-medium text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded">{audienceLabel(p)}</span>
                         {p.gsm && <span className="text-xs font-medium text-zinc-500 bg-zinc-100 px-1.5 py-0.5 rounded">{p.gsm} GSM</span>}
                       </div>
-                      <div className="flex items-center gap-1.5 mb-2">
-                        <StarRating rating={p.rating} size={11} />
-                        <span className="text-xs text-zinc-400">({p.review_count})</span>
-                      </div>
+                      {p.review_count > 0 && (
+                        <div className="flex items-center gap-1.5 mb-2">
+                          <StarRating rating={p.rating} size={11} />
+                          <span className="text-xs text-zinc-400">({p.review_count})</span>
+                        </div>
+                      )}
                       <div className="flex items-center justify-between mb-3">
                         <span className="font-bold text-zinc-900 text-sm">
                           {p.coming_soon ? 'Coming Soon' : <>{CURRENCY}{p.base_price}<span className="text-xs font-normal text-zinc-400"> onwards</span></>}

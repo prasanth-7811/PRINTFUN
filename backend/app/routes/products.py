@@ -340,7 +340,7 @@ def sitemap():
     base = (current_app.config.get('FRONTEND_URL') or request.url_root).rstrip('/')
     if 'localhost' in base and current_app.config.get('IS_PRODUCTION'):
         base = request.url_root.rstrip('/')
-    pages = ['/', '/shop', '/design-studio', '/design-library', '/about', '/contact', '/track-order',
+    pages = ['/', '/shop', '/design-studio', '/about', '/contact', '/track-order',
              '/shipping', '/privacy', '/terms', '/cancellation-policy']
     urls = [f'<url><loc>{escape(base + p)}</loc></url>' for p in pages]
     for p in Product.query.filter(Product.is_active.isnot(False)).order_by(Product.id).all():

@@ -2,9 +2,15 @@ import { Link } from 'react-router-dom'
 import { Mail, ArrowRight } from 'lucide-react'
 import { BRAND } from '../../config/brand'
 import { useState } from 'react'
+import { useStoreSettings } from '../../hooks/useStoreSettings'
 
 export default function Footer() {
   const [email, setEmail] = useState('')
+  const { data: settings } = useStoreSettings()
+  // Only accounts the shop has entered in Admin → Settings are shown.
+  const socials = ([['instagram_url', 'Instagram', 'IG'], ['facebook_url', 'Facebook', 'FB'], ['youtube_url', 'YouTube', 'YT']] as const)
+    .map(([key, label, short]) => ({ label, short, url: String(settings?.[key] || '').trim() }))
+    .filter(s => /^https:\/\/\S+$/.test(s.url))
 
   return (
     <footer className="bg-zinc-950 text-zinc-400">
@@ -14,26 +20,28 @@ export default function Footer() {
           <div className="col-span-2">
             <Link to="/" className="font-black text-2xl text-white tracking-tighter">{BRAND.name}</Link>
             <p className="mt-3 text-sm leading-relaxed max-w-xs">{BRAND.tagline}</p>
-            <div className="flex gap-3 mt-5">
-              <a href={BRAND.instagram} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors" aria-label="Instagram">
-                <span className="text-xs font-bold">IG</span>
-              </a>
-              <a href={BRAND.facebook} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors" aria-label="Facebook">
-                <span className="text-xs font-bold">FB</span>
-              </a>
-              <a href={BRAND.youtube} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors" aria-label="YouTube">
-                <span className="text-xs font-bold">YT</span>
-              </a>
-            </div>
+            {socials.length > 0 && (
+              <div className="flex gap-3 mt-5" data-testid="footer-socials">
+                {socials.map(x => (
+                  <a key={x.label} href={x.url} target="_blank" rel="noreferrer" className="p-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 transition-colors" aria-label={x.label}>
+                    <span className="text-xs font-bold">{x.short}</span>
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Shop */}
           <div>
             <h4 className="text-white font-semibold text-sm mb-4">Shop</h4>
             <ul className="space-y-2.5 text-sm">
-              {['All Products', 'T-Shirts', 'Design Library', 'New Arrivals', 'Best Sellers'].map((item) => (
-                <li key={item}>
-                  <Link to={item === 'Design Library' ? '/design-library' : '/shop'} className="hover:text-white transition-colors">{item}</Link>
+              {[
+                { label: 'All Products', to: '/shop' },
+                { label: 'T-Shirts', to: '/shop?category=tshirts' },
+                { label: 'Hoodies', to: '/shop?category=hoodies' },
+              ].map((item) => (
+                <li key={item.label}>
+                  <Link to={item.to} className="hover:text-white transition-colors">{item.label}</Link>
                 </li>
               ))}
             </ul>
@@ -45,7 +53,6 @@ export default function Footer() {
             <ul className="space-y-2.5 text-sm">
               <li><Link to="/design-studio" className="hover:text-white transition-colors">Design Studio</Link></li>
               <li><Link to="/design-studio" className="hover:text-white transition-colors">Upload Design</Link></li>
-              <li><Link to="/design-library" className="hover:text-white transition-colors">Design Library</Link></li>
             </ul>
           </div>
 

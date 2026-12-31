@@ -9,12 +9,6 @@ const VALUES = [
   { icon: Heart, title: 'Customer Obsessed', desc: 'A single custom tee or a bulk corporate order — we treat every project like it is our own.' },
 ]
 
-const STATS = [
-  { value: '10K+', label: 'Custom Tees Printed' },
-  { value: '4.8★', label: 'Average Rating' },
-  { value: '500+', label: 'Businesses Served' },
-  { value: '48h', label: 'Avg. Response Time' },
-]
 
 export default function AboutPage() {
   return (
@@ -45,20 +39,6 @@ export default function AboutPage() {
           </div>
         </div>
       </section>
-      {/* Stats */}
-      <section className="py-16 border-b border-zinc-100">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-            {STATS.map(({ value, label }) => (
-              <div key={label} className="p-6 rounded-2xl bg-zinc-50">
-                <p className="text-3xl sm:text-4xl font-black text-zinc-900 mb-2">{value}</p>
-                <p className="text-sm text-zinc-500">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Story */}
       <section className="py-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">

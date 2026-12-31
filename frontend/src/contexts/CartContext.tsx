@@ -1,66 +1,151 @@
-import { createContext, useContext, useState, useEffect, type ReactNode } from 'react'
-import type { CartItem } from '../types'
-import { cartService } from '../services/cart'
+import { createContext, useContext, useState, useEffect, useRef, type ReactNode } from 'react'
+import type { CartItem, Product } from '../types'
+import { cartService, type AddToCartData, type GuestLine } from '../services/cart'
+import { loadLocal, saveLocal } from '../utils/localStore'
 import { useAuth } from './AuthContext'
+
+/** A cart line kept in the browser before the visitor signs in. */
+interface GuestEntry {
+  key: string
+  data: AddToCartData
+  product: Pick<Product, 'id' | 'name' | 'images' | 'type'>
+}
+
+const GUEST_KEY = 'guest-cart'
 
 interface CartContextType {
   items: CartItem[]
   count: number
   total: number
-  addItem: (data: Parameters<typeof cartService.addToCart>[0]) => Promise<void>
+  addItem: (data: AddToCartData, product?: GuestEntry['product']) => Promise<void>
   removeItem: (id: number) => Promise<void>
-  updateItem: (id: number, data: Partial<CartItem>) => Promise<void>
   clearCart: () => Promise<void>
   refresh: () => Promise<void>
   loading: boolean
+  /** True while the cart lives in this browser only (visitor not signed in). */
+  isGuest: boolean
+  guestLines: GuestLine[]
+  /** True until the cart has been loaded (and a browser cart moved into the account). */
+  syncing: boolean
 }
 
 const CartContext = createContext<CartContextType | null>(null)
 
+const toLine = (e: GuestEntry): GuestLine => ({
+  key: e.key, product_id: e.data.product_id, variant_id: e.data.variant_id,
+  colour: e.data.colour, sizes: e.data.sizes, print_option_id: e.data.print_option_id || 'none',
+})
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useAuth()
-  const [items, setItems] = useState<CartItem[]>([])
+  const [serverItems, setServerItems] = useState<CartItem[]>([])
+  const [guest, setGuest] = useState<GuestEntry[]>([])
+  const [guestPrices, setGuestPrices] = useState<Record<string, { unit: number; print: number; courier: number; total: number }>>({})
   const [loading, setLoading] = useState(false)
+  const [syncing, setSyncing] = useState(true)
+  const merging = useRef(false)
+
+  const saveGuest = (next: GuestEntry[]) => { setGuest(next); saveLocal(GUEST_KEY, next) }
 
   const refresh = async () => {
     if (!isAuthenticated) return
-    try {
-      const data = await cartService.getCart()
-      setItems(data)
-    } catch {}
+    try { setServerItems(await cartService.getCart()) } catch { /* keep what we have */ }
   }
 
-  useEffect(() => { refresh() }, [isAuthenticated])
+  // Load the browser cart once; after sign-in, move it into the account cart.
+  useEffect(() => {
+    let cancelled = false
+    setSyncing(true)
+    ;(async () => {
+      const stored = (await loadLocal<GuestEntry[]>(GUEST_KEY)) || []
+      if (cancelled) return
+      if (!isAuthenticated) { setGuest(stored); setSyncing(false); return }
+      if (stored.length && !merging.current) {
+        merging.current = true
+        const left: GuestEntry[] = []
+        for (const entry of stored) {
+          try { await cartService.addToCart(entry.data) } catch { left.push(entry) }
+        }
+        merging.current = false
+        saveGuest(left)
+      } else {
+        setGuest([])
+      }
+      if (!cancelled) { await refresh(); setSyncing(false) }
+    })()
+    return () => { cancelled = true }
+  }, [isAuthenticated])
 
-  const addItem = async (data: Parameters<typeof cartService.addToCart>[0]) => {
+  // Prices for browser-cart lines come from the server, same rules as the account cart.
+  useEffect(() => {
+    if (isAuthenticated || !guest.length) { setGuestPrices({}); return }
+    let cancelled = false
+    cartService.guestQuote(guest.map(toLine)).then(q => {
+      if (cancelled) return
+      const map: typeof guestPrices = {}
+      q.lines.forEach(l => { if (l.key) map[l.key] = { unit: l.unit_price, print: l.print_charge, courier: l.courier, total: l.goods_total } })
+      setGuestPrices(map)
+    }).catch(() => {})
+    return () => { cancelled = true }
+  }, [guest, isAuthenticated])
+
+  const guestItems: CartItem[] = guest.map((e, i) => {
+    const p = guestPrices[e.key]
+    return {
+      id: -(i + 1), variant_id: e.data.variant_id ?? null, product: e.product as Product,
+      colour: e.data.colour, colour_hex: e.data.colour_hex, sizes: e.data.sizes,
+      front_design: e.data.front_design, back_design: e.data.back_design,
+      print_option_id: e.data.print_option_id || 'none',
+      front_preview: e.data.front_preview, back_preview: e.data.back_preview,
+      base_price: p?.unit ?? 0, front_print_cost: p?.print ?? 0, back_print_cost: 0,
+      delivery_cost: p?.courier ?? 0, total: p?.total ?? 0,
+    }
+  })
+
+  const items = isAuthenticated ? serverItems : guestItems
+
+  const addItem = async (data: AddToCartData, product?: GuestEntry['product']) => {
     setLoading(true)
     try {
-      await cartService.addToCart(data)
-      await refresh()
+      if (isAuthenticated) {
+        await cartService.addToCart(data)
+        await refresh()
+        return
+      }
+      // Check the line can be bought before keeping it.
+      const key = `g${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+      const entry: GuestEntry = { key, data, product: product || ({ id: data.product_id, name: 'Custom T-Shirt', images: [], type: 'Round Neck' } as GuestEntry['product']) }
+      const q = await cartService.guestQuote([toLine(entry)])
+      if (q.errors.length) throw new Error(q.errors[0].message)
+      const next = [...guest, entry]
+      saveGuest(next)
+      if (!(await loadLocal<GuestEntry[]>(GUEST_KEY))?.some(x => x.key === key)) {
+        throw new Error('Your browser could not save the cart. Please sign in to add this item.')
+      }
     } finally {
       setLoading(false)
     }
   }
 
   const removeItem = async (id: number) => {
+    if (id < 0) { saveGuest(guest.filter((_, i) => -(i + 1) !== id)); return }
     await cartService.removeFromCart(id)
-    setItems((prev) => prev.filter((i) => i.id !== id))
-  }
-
-  const updateItem = async (id: number, data: Partial<CartItem>) => {
-    const updated = await cartService.updateCartItem(id, data)
-    setItems((prev) => prev.map((i) => (i.id === id ? updated : i)))
+    setServerItems(prev => prev.filter(i => i.id !== id))
   }
 
   const clearCart = async () => {
+    if (!isAuthenticated) { saveGuest([]); return }
     await cartService.clearCart()
-    setItems([])
+    setServerItems([])
   }
 
   const total = items.reduce((sum, i) => sum + i.total, 0)
 
   return (
-    <CartContext.Provider value={{ items, count: items.length, total, addItem, removeItem, updateItem, clearCart, refresh, loading }}>
+    <CartContext.Provider value={{
+      items, count: items.length, total, addItem, removeItem, clearCart, refresh, loading,
+      isGuest: !isAuthenticated, guestLines: guest.map(toLine), syncing,
+    }}>
       {children}
     </CartContext.Provider>
   )

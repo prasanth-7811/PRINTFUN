@@ -1,14 +1,15 @@
 import { Link, useLocation } from 'react-router-dom'
 import { BRAND } from '../config/brand'
+import StoreAddress from '../components/layout/StoreAddress'
 
-const UPDATED = '30 November 2026'
+const UPDATED = '31 December 2026'
 
 type Section = { heading: string; body: React.ReactNode }
 type Policy = { title: string; intro: React.ReactNode; sections: Section[] }
 
 const contact = (
   <>
-    {BRAND.name}, {BRAND.address}. Email{' '}
+    {BRAND.name}, <StoreAddress />. Email{' '}
     <a href={`mailto:${BRAND.email}`} className="underline">{BRAND.email}</a>, phone / WhatsApp{' '}
     <a href={`tel:+91${BRAND.phone}`} className="underline">+91 {BRAND.phone}</a>.
   </>
@@ -91,7 +92,7 @@ const POLICIES: Record<string, Policy> = {
           <li>Unpaid orders can be cancelled from the order page in your account. For paid orders, contact us and we will cancel and refund them.</li>
           <li>Once printing has started, the order cannot be cancelled because the garments are already personalised.</li>
         </ul>) },
-      { heading: 'Returns', body: <>Custom-printed products cannot be returned or exchanged for change of mind or for a size you selected. Please check the size guide and your design carefully before ordering.</> },
+      { heading: 'Returns', body: <>Custom-printed products cannot be returned or exchanged for change of mind or for a size you selected. Please check the Size guide (next to the size picker on each product page and in the Design Studio) and your design carefully before ordering.</> },
       { heading: 'Damaged, defective or wrong items', body: (
         <>If your order arrives damaged or misprinted, or you received the wrong item, tell us within <b>48 hours of delivery</b> with your order number and clear photos (an unboxing video helps). After checking, we will reprint and replace the affected items free of charge, or refund them if a reprint is not possible.</>) },
       { heading: 'Refunds', body: <>Approved refunds go back to your original payment method. Once we approve the refund, your bank or payment provider usually takes <b>5–7 business days</b> to show it. You can see the payment status on your order page.</> },

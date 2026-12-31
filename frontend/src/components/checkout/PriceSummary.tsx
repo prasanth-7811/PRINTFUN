@@ -24,7 +24,7 @@ export default function PriceSummary({ quote, loading, error }: {
   return (
     <div className={`space-y-2.5 text-sm ${loading ? 'opacity-60' : ''}`}>
       {quote.lines.map(l => (
-        <div key={l.cart_item_id} className="text-xs text-zinc-500 border-b border-zinc-50 pb-2">
+        <div key={l.key ?? l.cart_item_id} className="text-xs text-zinc-500 border-b border-zinc-50 pb-2">
           <div className="flex justify-between text-zinc-700 font-medium">
             <span className="truncate pr-2">{l.product_name}{l.variant_name ? ` · ${l.variant_name}` : ''}</span>
             <span>{fmt(l.goods_total)}</span>
@@ -51,7 +51,7 @@ export default function PriceSummary({ quote, loading, error }: {
       </div>
       {quote.errors.length > 0 && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-700" role="alert">
-          {quote.errors.map(e => <p key={e.cart_item_id}>{e.message} Please remove it from your cart.</p>)}
+          {quote.errors.map(e => <p key={e.key ?? e.cart_item_id}>{e.message} Please remove it from your cart.</p>)}
         </div>
       )}
     </div>

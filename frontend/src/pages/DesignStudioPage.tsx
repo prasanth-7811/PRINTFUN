@@ -1,14 +1,16 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCw, Minus, Plus, Lock, Unlock, ImagePlus, Sparkles } from 'lucide-react'
+import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCw, Minus, Plus, Lock, Unlock, ImagePlus } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { useQuery } from '@tanstack/react-query'
 import TshirtCanvas from '../components/studio/TshirtCanvas'
 import UploadPanel from '../components/studio/UploadPanel'
 import PricePanel from '../components/studio/PricePanel'
+import SizeGuide from '../components/shop/SizeGuide'
 import QualityIndicator from '../components/studio/QualityIndicator'
 import { render2DPreview } from '../components/studio/printTexture'
 import { persistImage, shrinkDataUrl } from '../utils/persistImage'
+import { loadLocal, saveLocal, removeLocal } from '../utils/localStore'
 
 import type { CanvasDesign, Audience, ProductColour } from '../types'
 import { useAuth } from '../contexts/AuthContext'
@@ -45,6 +47,19 @@ const FONTS = ['Inter', 'Georgia', 'Impact', 'Courier New', 'Arial Black']
 
 type View = StudioView
 
+/** The work in progress, kept in the browser so a refresh or sign-in loses nothing. */
+const DRAFT_KEY = 'studio-draft'
+interface StudioDraft {
+  product: string
+  variant: string | null
+  colour: string
+  sizes: Record<string, number>
+  printOption: PrintOptionId
+  front: CanvasDesign[]
+  back: CanvasDesign[]
+  savedAt: number
+}
+
 interface DesignWithView {
   front: CanvasDesign[]
   back: CanvasDesign[]
@@ -65,7 +80,7 @@ export default function DesignStudioPage() {
   const [sizeQty, setSizeQty] = useState<Record<string, number>>({})
   const [history, setHistory] = useState<DesignWithView[]>([])
   const [historyIdx, setHistoryIdx] = useState(-1)
-  const [activeTab, setActiveTab] = useState<'upload' | 'library' | 'text'>('upload')
+  const [activeTab, setActiveTab] = useState<'upload' | 'text'>('upload')
   const [textInput, setTextInput] = useState('Your Text')
   const textColorTouched = useRef(false)
   const [textFont, setTextFont] = useState('Inter')
@@ -92,7 +107,9 @@ export default function DesignStudioPage() {
     queryFn: () => productService.getProducts({ per_page: 50 }),
   })
   const studioProducts = (catalogue?.items || []).filter(p => !p.coming_soon)
-  const product = paramProduct ?? (productIdParam ? undefined : studioProducts[0])
+  // Opened without a product (e.g. from a design): start on the round neck T-shirt.
+  const defaultProduct = studioProducts.find(p => p.type === 'Round Neck') || studioProducts[0]
+  const product = paramProduct ?? (productIdParam ? undefined : defaultProduct)
   const chooseProduct = (id: string) => {
     const next = new URLSearchParams(searchParams)
     next.set('product', id)
@@ -289,19 +306,6 @@ export default function DesignStudioPage() {
     pushHistory(view === 'front' ? next : frontDesigns, view === 'back' ? next : backDesigns)
   }
 
-  // Library graphics: load the full-resolution file and use its real width/height
-  // (the thumbnail is tiny and not always square — using it distorted and blurred prints).
-  const [libraryLoading, setLibraryLoading] = useState<string | null>(null)
-  const addLibraryImage = (thumb: string) => {
-    const full = hiResImage(thumb)
-    setLibraryLoading(thumb)
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    img.onload = () => { setLibraryLoading(null); handleUpload(new File([], ''), full, img.naturalWidth, img.naturalHeight) }
-    img.onerror = () => { setLibraryLoading(null); alert('Could not load that design. Please try another.') }
-    img.src = full
-  }
-
   const handleUpload = (_file: File, dataUrl: string, w: number, h: number) => {
     const fit = fitDesignToArea(activeArea, w, h)
     const d: CanvasDesign = {
@@ -391,7 +395,6 @@ export default function DesignStudioPage() {
   }
 
   const handleAddToCart = async () => {
-    if (!isAuthenticated) { navigate('/login?redirect=/design-studio'); return }
     if (!product || !buyable) { alert('This variant is not available for purchase yet. Please contact us for pricing.'); return }
     if (totalQty === 0) { alert('Please select at least one size and quantity.'); return }
     if (frontDesigns.length === 0 && backDesigns.length === 0) { alert('Add a design to continue'); return }
@@ -403,13 +406,14 @@ export default function DesignStudioPage() {
       const preview = async (side: 'front' | 'back', list: CanvasDesign[]) => {
         if (!list.length) return undefined
         const url = await render2DPreview(list, colour.hex, layout, side, 600, colour.trim)
-        return persistImage(await shrinkDataUrl(url), `${side}-preview`)
+        const small = await shrinkDataUrl(url)
+        return isAuthenticated ? persistImage(small, `${side}-preview`) : small
       }
       // Store uploaded artwork in cloud storage (when configured) instead of inline.
       // Each layer carries its exact print position/size in cm (from the top-left
       // of its print area), so production doesn't depend on screen pixels.
       const persistLayers = (list: CanvasDesign[], side: StudioView) => Promise.all(list.map(async d => ({
-        ...(d.type === 'image' && d.src ? { ...d, src: await persistImage(d.src, 'artwork') } : d),
+        ...(d.type === 'image' && d.src && isAuthenticated ? { ...d, src: await persistImage(d.src, 'artwork') } : d),
         print_cm: designCm(layout, areaFor(side), d),
       })))
       const [front, back] = await Promise.all([persistLayers(frontDesigns, 'front'), persistLayers(backDesigns, 'back')])
@@ -424,7 +428,8 @@ export default function DesignStudioPage() {
         front_dimensions: frontDesigns.length ? largestDesignCm('front', frontDesigns) : undefined,
         back_dimensions: backDesigns.length ? largestDesignCm('back', backDesigns) : undefined,
         print_option_id: printOptionId,
-      })
+      }, { id: product!.id, name: product!.name, images: product!.images, type: product!.type })
+      await removeLocal(DRAFT_KEY)
       navigate('/cart')
     } catch (err: any) {
       setCartError(err?.response?.data?.message || err?.message || 'Could not add to cart. Please try again.')
@@ -438,6 +443,50 @@ export default function DesignStudioPage() {
     setDesigns(next); setSelectedId(null)
     pushHistory(view === 'front' ? next : frontDesigns, view === 'back' ? next : backDesigns)
   }
+
+  // --- Draft: restore the last unfinished design, then keep saving it ---------
+  const pendingDraft = useRef<StudioDraft | null>(null)
+  const draftReady = useRef(false)
+  useEffect(() => {
+    if (searchParams.get('designImage')) { draftReady.current = true; return }
+    loadLocal<StudioDraft>(DRAFT_KEY).then(d => {
+      const wanted = searchParams.get('product')
+      if (!d || (!d.front?.length && !d.back?.length) || (wanted && wanted !== d.product)) { draftReady.current = true; return }
+      pendingDraft.current = d
+      if (!wanted) {
+        const next = new URLSearchParams(searchParams)
+        next.set('product', d.product)
+        if (d.variant) next.set('variant', d.variant)
+        setSearchParams(next, { replace: true })
+      }
+    })
+  }, [])
+  // Apply the draft once its garment has loaded, so positions match the saved layout.
+  useEffect(() => {
+    const d = pendingDraft.current
+    if (!d || !product || String(product.id) !== d.product) return
+    if (d.variant && variant && String(variant.id) !== d.variant) return
+    pendingDraft.current = null
+    const c = productColours.find(x => x.name === d.colour)
+    if (c) setColour(c)
+    setSizeQty(d.sizes || {})
+    setPrintOptionId(d.printOption || 'none')
+    setFrontDesigns(d.front || []); setBackDesigns(d.back || [])
+    pushHistory(d.front || [], d.back || [])
+    draftReady.current = true
+  }, [product, variant, productColours])
+  useEffect(() => {
+    if (!draftReady.current || !product) return
+    const t = setTimeout(() => {
+      if (!frontDesigns.length && !backDesigns.length) { removeLocal(DRAFT_KEY); return }
+      const draft: StudioDraft = {
+        product: String(product.id), variant: variant ? String(variant.id) : null, colour: colour.name,
+        sizes: sizeQty, printOption: printOptionId, front: frontDesigns, back: backDesigns, savedAt: Date.now(),
+      }
+      saveLocal(DRAFT_KEY, draft)
+    }, 500)
+    return () => clearTimeout(t)
+  }, [product, variant, colour.name, sizeQty, printOptionId, frontDesigns, backDesigns])
 
   const hasDesigns = frontDesigns.length > 0 || backDesigns.length > 0
 
@@ -666,10 +715,10 @@ export default function DesignStudioPage() {
                 ))}
               </div>
               <div className="flex gap-1 mb-3">
-                {(['upload', 'text', 'library'] as const).map(t => (
+                {(['upload', 'text'] as const).map(t => (
                   <button key={t} onClick={() => setActiveTab(t)}
                     className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-medium border-2 ${activeTab === t ? 'border-black text-black' : 'border-zinc-100 text-zinc-600 hover:border-zinc-300'}`}>
-                    {t === 'upload' ? <><ImagePlus size={16} /> Photo</> : t === 'text' ? <><Type size={16} /> Text</> : <><Sparkles size={16} /> Designs</>}
+                    {t === 'upload' ? <><ImagePlus size={16} /> Photo</> : <><Type size={16} /> Text</>}
                   </button>
                 ))}
               </div>
@@ -698,26 +747,6 @@ export default function DesignStudioPage() {
                     className="w-full py-3 bg-black text-white rounded-xl text-sm font-semibold hover:bg-zinc-800 disabled:opacity-40 flex items-center justify-center gap-2">
                     <Type size={14} /> Add text to {view}
                   </button>
-                </div>
-              )}
-
-              {activeTab === 'library' && (
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=200&q=80',
-                    'https://images.unsplash.com/photo-1571945153237-4929e783af4a?w=200&q=80',
-                    'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=200&q=80',
-                    'https://images.unsplash.com/photo-1561070791-2526d30994b5?w=200&q=80',
-                    'https://images.unsplash.com/photo-1546519638-68e109498ffc?w=200&q=80',
-                    'https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?w=200&q=80',
-                  ].map((src, i) => (
-                    <button key={i} onClick={() => addLibraryImage(src)} disabled={libraryLoading === src}
-                      aria-label={`Add ready design ${i + 1}`}
-                      className="relative aspect-square rounded-xl overflow-hidden border-2 border-transparent hover:border-black bg-zinc-50">
-                      <img src={src} alt="" loading="lazy" className="w-full h-full object-contain" />
-                      {libraryLoading === src && <span className="absolute inset-0 flex items-center justify-center bg-white/70 text-xs font-semibold">Adding…</span>}
-                    </button>
-                  ))}
                 </div>
               )}
 
@@ -752,6 +781,7 @@ export default function DesignStudioPage() {
             {/* 5. Sizes */}
             <section className="bg-white rounded-2xl border border-zinc-100 p-5">
               {step(5, 'Size & quantity', totalQty > 0, totalQty > 0 ? `${totalQty} piece${totalQty > 1 ? 's' : ''}` : undefined)}
+              <div className="-mt-1 mb-3"><SizeGuide productType={product?.type} audience={variant?.audience} productName={product?.name} /></div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {productSizes.map(size => {
                   const qty = sizeQty[size] || 0
