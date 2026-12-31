@@ -142,6 +142,8 @@ export interface CustomizationState {
 
 export interface CartItem {
   id: number
+  /** browser-cart lines only: the line's saved key */
+  guest_key?: string
   /** the purchased variant, if the line was added for a specific one */
   variant_id?: number | null
   product: Product

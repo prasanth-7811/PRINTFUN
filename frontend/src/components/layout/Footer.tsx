@@ -1,11 +1,8 @@
 import { Link } from 'react-router-dom'
-import { Mail, ArrowRight } from 'lucide-react'
 import { BRAND } from '../../config/brand'
-import { useState } from 'react'
 import { useStoreSettings } from '../../hooks/useStoreSettings'
 
 export default function Footer() {
-  const [email, setEmail] = useState('')
   const { data: settings } = useStoreSettings()
   // Only accounts the shop has entered in Admin → Settings are shown.
   const socials = ([['instagram_url', 'Instagram', 'IG'], ['facebook_url', 'Facebook', 'FB'], ['youtube_url', 'YouTube', 'YT']] as const)
@@ -96,33 +93,7 @@ export default function Footer() {
           </div>
         </div>
 
-        {/* Newsletter */}
-        <div className="border-t border-zinc-800 pt-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div>
-            <h4 className="text-white font-semibold mb-1">Stay in the loop</h4>
-            <p className="text-sm">Get design inspiration and new drops.</p>
-          </div>
-          <form
-            onSubmit={(e) => { e.preventDefault(); setEmail('') }}
-            className="flex gap-2 w-full md:w-auto"
-          >
-            <div className="relative flex-1 md:w-72">
-              <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="Enter your email address"
-                className="w-full pl-9 pr-4 py-2.5 bg-zinc-800 border border-zinc-700 rounded-xl text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-white/20"
-              />
-            </div>
-            <button type="submit" className="px-4 py-2.5 bg-white text-black rounded-xl text-sm font-semibold hover:bg-zinc-100 transition-colors flex items-center gap-1.5">
-              Subscribe <ArrowRight size={14} />
-            </button>
-          </form>
-        </div>
-
-        <div className="border-t border-zinc-800 mt-8 pt-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+        <div className="border-t border-zinc-800 pt-6 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
           <p>© {new Date().getFullYear()} {BRAND.name}. All rights reserved.</p>
           <p>Made with ♥ in India</p>
         </div>

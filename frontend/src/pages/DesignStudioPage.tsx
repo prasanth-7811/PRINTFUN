@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams, useNavigate } from 'react-router-dom'
-import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCw, Minus, Plus, Lock, Unlock, ImagePlus } from 'lucide-react'
+import { Trash2, Copy, Undo2, Redo2, Type, ShoppingCart, RotateCw, Minus, Plus, Lock, Unlock, ImagePlus, MessageCircle } from 'lucide-react'
 import { nanoid } from 'nanoid'
 import { useQuery } from '@tanstack/react-query'
 import TshirtCanvas from '../components/studio/TshirtCanvas'
@@ -11,11 +11,13 @@ import QualityIndicator from '../components/studio/QualityIndicator'
 import { render2DPreview } from '../components/studio/printTexture'
 import { persistImage, shrinkDataUrl } from '../utils/persistImage'
 import { loadLocal, saveLocal, removeLocal } from '../utils/localStore'
+import { DRAFT_KEY, type StudioDraft } from '../utils/studioDraft'
+import { waLink } from '../utils/whatsapp'
 
 import type { CanvasDesign, Audience, ProductColour } from '../types'
 import { useAuth } from '../contexts/AuthContext'
-import { useCart } from '../contexts/CartContext'
-import { PRINT_OPTIONS, type PrintOptionId } from '../config/brand'
+import { useCart, type CartLineRef } from '../contexts/CartContext'
+import { PRINT_OPTIONS, BRAND, type PrintOptionId } from '../config/brand'
 import { useStoreSettings, printCharge, courierCharge as courierChargeFor } from '../hooks/useStoreSettings'
 import { productService } from '../services/products'
 import {
@@ -47,18 +49,8 @@ const FONTS = ['Inter', 'Georgia', 'Impact', 'Courier New', 'Arial Black']
 
 type View = StudioView
 
-/** The work in progress, kept in the browser so a refresh or sign-in loses nothing. */
-const DRAFT_KEY = 'studio-draft'
-interface StudioDraft {
-  product: string
-  variant: string | null
-  colour: string
-  sizes: Record<string, number>
-  printOption: PrintOptionId
-  front: CanvasDesign[]
-  back: CanvasDesign[]
-  savedAt: number
-}
+/** Space in a text box that does not grow with the font size (letter spacing + padding), in px. */
+const textPad = (d: { text?: string; letterSpacing?: number }) => (d.letterSpacing || 0) * (d.text?.length || 0) + 8
 
 interface DesignWithView {
   front: CanvasDesign[]
@@ -326,13 +318,15 @@ export default function DesignStudioPage() {
     const m = document.createElement('canvas').getContext('2d')!
     m.font = `${textWeight} ${textSize}px ${textFont}`
     const width = m.measureText(textInput).width + letterSpacing * textInput.length + 8
+    // New text starts at no more than half the print area's width; the Size slider makes it bigger.
+    const start = Math.min(1, (activeArea.width * 0.5) / width)
     const box = clampDesignToArea(activeArea, {
-      width, height: textSize * 1.3,
-      x: activeArea.x + (activeArea.width - width) / 2, y: activeArea.y + activeArea.height * 0.4,
+      width: width * start, height: textSize * 1.3 * start,
+      x: activeArea.x + (activeArea.width - width * start) / 2, y: activeArea.y + activeArea.height * 0.4,
     })
     const d: CanvasDesign = {
       id: nanoid(), type: 'text', text: textInput, ...box, rotation: 0,
-      fontSize: textSize * (box.width / width), fontFamily: textFont, fontWeight: textWeight, color: fill, textAlign, letterSpacing,
+      fontSize: textSize * Math.max(0.01, (box.width - textPad({ text: textInput, letterSpacing })) / (width - textPad({ text: textInput, letterSpacing }))), fontFamily: textFont, fontWeight: textWeight, color: fill, textAlign, letterSpacing,
     }
     const next = [...designs, d]
     setDesigns(next); setSelectedId(d.id)
@@ -418,6 +412,7 @@ export default function DesignStudioPage() {
       })))
       const [front, back] = await Promise.all([persistLayers(frontDesigns, 'front'), persistLayers(backDesigns, 'back')])
       const [front_preview, back_preview] = await Promise.all([preview('front', front), preview('back', back)])
+      // Opened from the cart's edit button: the new version replaces the old line.
       await addItem({
         front_preview, back_preview,
         product_id: product!.id,
@@ -428,7 +423,8 @@ export default function DesignStudioPage() {
         front_dimensions: frontDesigns.length ? largestDesignCm('front', frontDesigns) : undefined,
         back_dimensions: backDesigns.length ? largestDesignCm('back', backDesigns) : undefined,
         print_option_id: printOptionId,
-      }, { id: product!.id, name: product!.name, images: product!.images, type: product!.type })
+      }, { id: product!.id, name: product!.name, images: product!.images, type: product!.type }, replacesCartItem.current ?? undefined)
+      replacesCartItem.current = null
       await removeLocal(DRAFT_KEY)
       navigate('/cart')
     } catch (err: any) {
@@ -446,6 +442,7 @@ export default function DesignStudioPage() {
 
   // --- Draft: restore the last unfinished design, then keep saving it ---------
   const pendingDraft = useRef<StudioDraft | null>(null)
+  const replacesCartItem = useRef<CartLineRef | null>(null)
   const draftReady = useRef(false)
   useEffect(() => {
     if (searchParams.get('designImage')) { draftReady.current = true; return }
@@ -467,6 +464,7 @@ export default function DesignStudioPage() {
     if (!d || !product || String(product.id) !== d.product) return
     if (d.variant && variant && String(variant.id) !== d.variant) return
     pendingDraft.current = null
+    replacesCartItem.current = d.replacesCartItem ?? null
     const c = productColours.find(x => x.name === d.colour)
     if (c) setColour(c)
     setSizeQty(d.sizes || {})
@@ -482,6 +480,7 @@ export default function DesignStudioPage() {
       const draft: StudioDraft = {
         product: String(product.id), variant: variant ? String(variant.id) : null, colour: colour.name,
         sizes: sizeQty, printOption: printOptionId, front: frontDesigns, back: backDesigns, savedAt: Date.now(),
+        ...(replacesCartItem.current != null ? { replacesCartItem: replacesCartItem.current } : {}),
       }
       saveLocal(DRAFT_KEY, draft)
     }, 500)
@@ -499,9 +498,12 @@ export default function DesignStudioPage() {
     const h = w * (selected.height / selected.width)
     const cx = selected.x + selected.width / 2, cy = selected.y + selected.height / 2
     const box = clampDesignToArea(activeArea, { x: cx - w / 2, y: cy - h / 2, width: w, height: h })
-    updateDesign(selected.id, selected.type === 'text'
-      ? { ...box, fontSize: (selected.fontSize || 24) * (box.width / selected.width) }
-      : box)
+    if (selected.type === 'text') {
+      // A text box is its measured text plus fixed padding, so scale only the text part.
+      const pad = textPad(selected)
+      const scale = Math.max(0.01, (box.width - pad) / Math.max(1, selected.width - pad))
+      updateDesign(selected.id, { ...box, fontSize: (selected.fontSize || 24) * scale })
+    } else updateDesign(selected.id, box)
   }
   const centreSelected = () => {
     if (!selected) return
@@ -809,6 +811,11 @@ export default function DesignStudioPage() {
               {blockedReason && <p className="text-sm text-zinc-500 text-center">{blockedReason}</p>}
             </div>
             {cartError && <p className="text-sm text-red-600" role="alert">{cartError}</p>}
+            <a href={waLink(`Hi ${BRAND.name}! I need help with my design in the studio.`)} target="_blank" rel="noopener noreferrer"
+              data-testid="studio-whatsapp"
+              className="flex items-center justify-center gap-2 text-sm font-medium text-green-700 hover:text-green-800 pb-2">
+              <MessageCircle size={16} fill="currentColor" strokeWidth={0} /> Need help? Chat with us on WhatsApp
+            </a>
           </div>
         </div>
       </div>

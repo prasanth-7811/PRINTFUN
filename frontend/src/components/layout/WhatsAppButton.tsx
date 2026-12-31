@@ -10,17 +10,17 @@ const WHATSAPP_TEXT = `Hi ${BRAND.name}! I'd like to know more about your custom
  * Sits above the footer on every storefront page.
  */
 export default function WhatsAppButton() {
-  // Keep the floating button from covering the pay / checkout buttons.
+  // Keep the floating button from covering buttons, sliders and prices. The
+  // product page and the studio show their own WhatsApp link instead.
   const { pathname } = useLocation()
-  if (pathname === '/cart' || pathname === '/checkout') return null
+  if (['/cart', '/checkout', '/design-studio'].includes(pathname) || pathname.startsWith('/product/')) return null
   return (
     <a
       href={waLink(WHATSAPP_TEXT)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Chat with us on WhatsApp"
-      // The studio has a fixed Add to Cart bar on phones: sit above it there.
-      className={`fixed right-5 z-50 group ${pathname === '/design-studio' ? 'bottom-24 lg:bottom-5' : 'bottom-5'}`}
+      className="fixed right-5 bottom-5 z-50 group"
     >
       {/* Pulse ring rendered behind the button */}
       <span className="absolute inset-0 rounded-full bg-green-500 opacity-60 animate-ping pointer-events-none" />

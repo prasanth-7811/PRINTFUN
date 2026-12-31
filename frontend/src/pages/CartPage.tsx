@@ -3,12 +3,15 @@ import { Link, useNavigate } from 'react-router-dom'
 import { Trash2, Edit2, ShoppingBag, Tag, ArrowRight } from 'lucide-react'
 import { useCart } from '../contexts/CartContext'
 import { useAuth } from '../contexts/AuthContext'
-import { CURRENCY, PLACEHOLDER_IMAGE, PRINT_OPTIONS } from '../config/brand'
+import { CURRENCY, PLACEHOLDER_IMAGE, PRINT_OPTIONS, type PrintOptionId } from '../config/brand'
 import api from '../services/api'
 import { getSavedCoupon, saveCoupon } from '../services/payments'
 import { useCartQuote } from '../hooks/useCartQuote'
 import PriceSummary from '../components/checkout/PriceSummary'
 import SmartImg from '../components/ui/SmartImg'
+import { saveLocal } from '../utils/localStore'
+import { DRAFT_KEY, parseLayers, type StudioDraft } from '../utils/studioDraft'
+import type { CartItem } from '../types'
 
 /** True when a saved design JSON actually contains artwork (not just "[]"). */
 function hasLayers(json?: string | null) {
@@ -20,6 +23,20 @@ export default function CartPage() {
   const { items, removeItem, count, syncing } = useCart()
   const { isAuthenticated } = useAuth()
   const navigate = useNavigate()
+
+  // Edit: reopen the line's design in the studio; adding it again replaces this line.
+  const editItem = async (item: CartItem) => {
+    const front = parseLayers(item.front_design)
+    const back = parseLayers(item.back_design)
+    if (!front.length && !back.length) { navigate(`/product/${item.product?.id}`); return }
+    const draft: StudioDraft = {
+      product: String(item.product?.id), variant: item.variant_id ? String(item.variant_id) : null,
+      colour: item.colour, sizes: item.sizes, printOption: (item.print_option_id || 'none') as PrintOptionId,
+      front, back, savedAt: Date.now(), replacesCartItem: { id: item.id, guestKey: item.guest_key },
+    }
+    await saveLocal(DRAFT_KEY, draft)
+    navigate(`/design-studio?product=${item.product?.id}${item.variant_id ? `&variant=${item.variant_id}` : ''}`)
+  }
   const [coupon, setCoupon] = useState(getSavedCoupon())
   const [appliedCoupon, setAppliedCoupon] = useState(getSavedCoupon())
   const [couponError, setCouponError] = useState('')
@@ -89,10 +106,11 @@ export default function CartPage() {
                         </div>
                       </div>
                       <div className="flex gap-1 shrink-0">
-                        <Link to="/design-studio" className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700">
+                        <button onClick={() => editItem(item)} aria-label={`Edit ${item.product?.name || 'item'}`} title="Edit"
+                          className="p-1.5 rounded-lg hover:bg-zinc-100 text-zinc-400 hover:text-zinc-700">
                           <Edit2 size={14} />
-                        </Link>
-                        <button onClick={() => removeItem(item.id)} className="p-1.5 rounded-lg hover:bg-red-50 text-zinc-400 hover:text-red-500">
+                        </button>
+                        <button onClick={() => removeItem(item.id)} aria-label={`Remove ${item.product?.name || 'item'}`} title="Remove" className="p-1.5 rounded-lg hover:bg-red-50 text-zinc-400 hover:text-red-500">
                           <Trash2 size={14} />
                         </button>
                       </div>

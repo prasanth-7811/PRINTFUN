@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
-import { Heart, ShieldCheck, Truck, Sparkles, Star } from 'lucide-react'
+import { Heart, ShieldCheck, Truck, Sparkles, Star, MessageCircle } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { StarRating } from '../components/ui/index'
 import { CURRENCY, BRAND, PLACEHOLDER_IMAGE } from '../config/brand'
@@ -11,6 +11,7 @@ import ReviewsList from '../components/reviews/ReviewsList'
 import SmartImg from '../components/ui/SmartImg'
 import SizeGuide from '../components/shop/SizeGuide'
 import { applyMeta } from '../components/layout/RouteMeta'
+import { waLink } from '../utils/whatsapp'
 import { NOT_FOUND_META, productDescription } from '../config/seo'
 
 export default function ProductPage() {
@@ -314,6 +315,11 @@ export default function ProductPage() {
               <div className="flex items-center gap-1.5"><Truck size={14} className="text-blue-500" /> Reliable Courier Delivery</div>
               <div className="flex items-center gap-1.5"><Sparkles size={14} className="text-amber-500" /> Premium Quality Assured</div>
             </div>
+            <a href={waLink(`Hi ${BRAND.name}! I have a question about the ${product.name}.`)} target="_blank" rel="noopener noreferrer"
+              data-testid="product-whatsapp"
+              className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-green-700 hover:text-green-800">
+              <MessageCircle size={16} fill="currentColor" strokeWidth={0} /> Questions? Chat with us on WhatsApp
+            </a>
           </div>
         </div>
 
